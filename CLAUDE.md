@@ -335,3 +335,11 @@ change it there. `browser-check: true` in `cd-publish.yml` also loads `/` (the
 login page) in Chromium on every release's default FQDN, and a console error
 there (a CSP block is one) rolls the release back. It never signs in, so the
 passcode never reaches CI.
+
+## Decisions not to re-litigate
+
+Changes considered and declined, one line each: what, why not, and what
+would change the answer. Reviews read this first, so they don't propose
+them again.
+
+- None yet.

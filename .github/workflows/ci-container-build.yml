@@ -31,6 +31,7 @@ jobs:
   changes:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
@@ -80,6 +81,7 @@ jobs:
     name: Verify image architecture and startup
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
@@ -147,6 +149,7 @@ jobs:
     needs: [changes, build, verify]
     if: always()
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - name: Verify the build and startup jobs
         env:
