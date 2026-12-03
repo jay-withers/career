@@ -307,12 +307,23 @@ must the lines a PR changes; the table is in the job summary, not a PR comment.
 Don't meet either floor with a test that only asserts a mock; test the
 behaviour.
 
+## Forms
+
+- **Input is checked in `api/forms.py`**, before `integrity`'s rules. A refused
+  form comes back with the reason and what was typed. Stored values that break
+  a form's rules still load.
+- **Preferences and Skills are one form each**, so no button drops what was typed
+  elsewhere on the page. An out-of-date preferences page is refused, not merged.
+- **Roles and certifications are addressed by their content**, not their list
+  index, so a page left open can't edit or delete the wrong one.
+
 ## Browser tests
 
 `tests/e2e/` (Playwright, through `appkit.testing`) runs the real app under
 uvicorn on a free port, against a profile and job list `career seed` writes
 to a temp dir, and drives it with Chromium. The journeys sign in, open every
-screen in `PAGES`, and add a role, checked after a reload. An autouse fixture
+screen in `PAGES`, add, refuse and delete a role, save preferences, and move a
+job and undo it. An autouse fixture
 fails any journey that leaves a console error. A CSP block is one, so **an
 inline script without its nonce fails here**. Add a new screen to `PAGES`.
 

@@ -14,13 +14,15 @@ and `CLAUDE.md` for the full design reasoning.
 
 - **Profile**: roles, certifications and the skills derived from them,
   edited through the app's own UI, plus job preferences (work mode, salary,
-  how far from home) that the matching respects.
+  how far from home) that the matching respects. Saving preferences or skills
+  re-scores the cached jobs straight away.
 - **Jobs**: a pipeline (`career pipeline`, run as a scheduled Container
   Apps Job at 06:00 UTC on Mondays and Thursdays) fetches listings from
   Google for Jobs through SerpApi, which covers Indeed, Reed, LinkedIn and
   employers' own careers sites,
   scores each one against the stored profile, and caches the result for
-  review at `/jobs`. A "refresh now" button runs the same pipeline
+  review at `/jobs`, where each can be marked reviewed, applied or dismissed,
+  with an undo. A "refresh now" button runs the same pipeline
   on demand, and shows beside it when the pipeline last ran (in UTC).
   Each run spends up to two SerpApi searches per desired title, and the
   app stops at 200 a month, inside SerpApi's free 250.
