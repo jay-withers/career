@@ -1,9 +1,10 @@
 {% from "_form.html" import problem %}
 {#- A list edited one entry at a time: each value a tag with a remove button,
-    plus a box to add one, called `name`. Part of the page's one form, so every button saves
+    plus a box to add one, called `name`,
+    with `label` as a label to see if its heading isn't one. Part of the page's one form, so every button saves
     everything typed on the page (`forms.tags` reads it). `kind` names the list,
     and `f` is the form's state, for giving back what was typed. -#}
-{% macro tag_editor(values, kind, f, name, placeholder) %}
+{% macro tag_editor(values, kind, f, name, placeholder="", label="") %}
   <div class="tags">
     {% for value in values %}
       <span class="tag">
@@ -15,8 +16,9 @@
     {% endfor %}
   </div>
   {{ problem(f.error if f.part == kind) }}
+  {% if label %}<label for="add_{{ kind }}">{{ label }}</label>{% endif %}
   <div class="tag-add">
-    <input name="add_{{ kind }}" value="{{ f.value('add_' ~ kind) }}" placeholder="{{ placeholder }}" aria-label="{{ name }}">
+    <input id="add_{{ kind }}" name="add_{{ kind }}" value="{{ f.value('add_' ~ kind) }}" placeholder="{{ placeholder }}" aria-label="{{ name }}">
     <button type="submit" name="add" value="{{ kind }}">Add</button>
   </div>
 {% endmacro %}

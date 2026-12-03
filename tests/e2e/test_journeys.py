@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from typing import Literal
 from urllib.parse import urlparse
 
 import pytest
@@ -252,22 +253,50 @@ def test_every_box_has_a_name(signed_in: Page, path: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("path", "targets"),
+    ("path", "targets", "width", "size"),
     [
-        ("/profile/roles", "details > summary"),
-        ("/profile/certifications", "details > summary"),
-        ("/profile/skills", ".tag button"),
-        ("/profile/preferences", ".tag button"),
+        ("/profile/roles", "details > summary", 390, 44),
+        ("/profile/certifications", "details > summary", 390, 44),
+        ("/profile/skills", ".tag button", 390, 44),
+        ("/profile/preferences", ".tag button", 390, 44),
+        ("/profile/skills", ".tag button", 1280, 24),
     ],
 )
-def test_small_buttons_are_big_enough_to_tap_on_a_phone(
-    signed_in: Page, path: str, targets: str
+def test_small_buttons_are_big_enough_to_press(
+    signed_in: Page, path: str, targets: str, width: int, size: int
 ) -> None:
-    signed_in.set_viewport_size({"width": 390, "height": 844})
+    signed_in.set_viewport_size({"width": width, "height": 844})
     signed_in.goto(path)
     boxes = [target.bounding_box() for target in signed_in.locator(targets).all()]
     assert boxes
-    assert [b for b in boxes if b is None or b["height"] < 44 or b["width"] < 44] == []
+    assert [b for b in boxes if b is None or b["height"] < size or b["width"] < size] == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_placeholders_are_dark_enough_to_read(
+    signed_in: Page, scheme: Literal["light", "dark"]
+) -> None:
+    signed_in.emulate_media(color_scheme=scheme)
+    signed_in.goto("/profile/preferences")
+    contrast = signed_in.get_by_placeholder("e.g. Acme").evaluate(
+        """box => {
+            const light = colour => {
+                const [r, g, b] = colour.match(/[\\d.]+/g).map(Number).map(v => v / 255)
+                    .map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+                return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+            };
+            const [a, b] = [getComputedStyle(box, "::placeholder").color,
+                getComputedStyle(box).backgroundColor].map(light);
+            return Math.max(a, b) / Math.min(a, b);
+        }"""
+    )
+    assert contrast >= 4.5
+
+
+def test_every_box_for_a_skill_has_a_label_to_see(signed_in: Page) -> None:
+    signed_in.goto("/profile/skills")
+    boxes = signed_in.locator('input[name^="add_"]')
+    expect(signed_in.locator("label:visible", has_text="Add a skill")).to_have_count(boxes.count())
 
 
 def test_a_role_description_keeps_its_line_breaks(signed_in: Page) -> None:
@@ -283,3 +312,51 @@ def test_a_role_description_keeps_its_line_breaks(signed_in: Page) -> None:
     form.get_by_role("button", name="Add role").click()
     card = page.locator(".card").filter(has=page.get_by_text(company, exact=True))
     assert card.locator("p").first.inner_text() == "Led:\n  - one\n  - two"
+
+
+@pytest.mark.parametrize(
+    "skill",
+    [
+        "Infrastructure as code and configuration management at scale",
+        "Donaudampfschifffahrtsgesellschaftskapitaen",
+    ],
+)
+def test_a_long_skill_does_not_make_a_page_scroll_sideways_on_a_phone(
+    signed_in: Page, skill: str
+) -> None:
+    page = signed_in
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/profile/skills")
+    page.locator('input[name^="add_"]').first.fill(skill)
+    page.locator('input[name^="add_"]').first.press("Enter")
+    expect(page.get_by_role("status")).to_have_text("Saved.")
+    widths = {}
+    try:
+        for path in PAGES:
+            page.goto(path)
+            page.locator("details").evaluate_all("all => all.forEach(d => { d.open = true; })")
+            widths[path] = page.evaluate("document.documentElement.scrollWidth")
+    finally:
+        page.goto("/profile/skills")
+        page.get_by_role("button", name=f"Remove {skill}").click()
+        expect(page.get_by_role("status")).to_have_text("Saved.")
+    assert {path: w for path, w in widths.items() if w > 390} == {}
+
+
+def test_one_long_word_does_not_make_a_page_scroll_sideways_on_a_phone(signed_in: Page) -> None:
+    page = signed_in
+    page.set_viewport_size({"width": 390, "height": 844})
+    word = "Donaudampfschifffahrtsgesellschaftskapitaen" + uuid.uuid4().hex[:6]
+    _add_role(page, word, word)
+    expect(page.get_by_role("status")).to_have_text("Saved.")
+    page.goto("/profile/certifications")
+    page.get_by_text("Add a certification").click()
+    form = page.locator('form[action="/profile/certifications"]')
+    form.get_by_label("Name").fill(word)
+    form.get_by_label("Issuing organization").fill(word)
+    form.get_by_role("button", name="Add certification").click()
+    expect(page.get_by_role("status")).to_have_text("Saved.")
+    for path in ("/profile/roles", "/profile/certifications", "/profile/skills"):
+        page.goto(path)
+        page.locator("details").evaluate_all("all => all.forEach(d => { d.open = true; })")
+        assert page.evaluate("document.documentElement.scrollWidth") == 390, path

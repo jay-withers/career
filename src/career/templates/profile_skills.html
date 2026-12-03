@@ -19,13 +19,13 @@
   {% for mark, role in marked_roles %}
     <div class="card">
       <div class="card-title">{{ role.title }} <span class="muted">&middot; {{ role.company }}</span></div>
-      {{ tag_editor(role.skills, mark, f, "Add a skill to " ~ (named(role.title, role.company) or "this role"), "Add a skill") }}
+      {{ tag_editor(role.skills, mark, f, "Add a skill to " ~ (named(role.title, role.company) or "this role"), label="Add a skill") }}
     </div>
   {% endfor %}
 
   <div class="card">
     <div class="card-title">Additional skills <span class="muted">&middot; not tied to a role</span></div>
-    {{ tag_editor(profile.extra_skills, "extra", f, "Add a skill not tied to a role", "Add a skill") }}
+    {{ tag_editor(profile.extra_skills, "extra", f, "Add a skill not tied to a role", label="Add a skill") }}
   </div>
   </form>
 {% endblock %}

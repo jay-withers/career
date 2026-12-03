@@ -69,7 +69,9 @@ p { margin: 0.5rem 0; }
 
 .muted { color: var(--muted); }
 .small { font-size: 0.85rem; }
-.as-typed { white-space: pre-wrap; overflow-wrap: anywhere; }
+.as-typed { white-space: pre-wrap; }
+/* Long words break rather than push the page wider than a phone. */
+.card, .notice, .problem { overflow-wrap: anywhere; }
 
 /* --- top bar ------------------------------------------------------------- */
 
@@ -186,6 +188,7 @@ p { margin: 0.5rem 0; }
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius);
   color: var(--muted);
+  margin-bottom: 0.75rem;
 }
 .empty .actions { justify-content: center; }
 
@@ -237,7 +240,7 @@ p { margin: 0.5rem 0; }
 }
 .job-main { flex: 1; min-width: 0; }
 .job-title { color: var(--fg); font-weight: 600; font-size: 1.02rem; }
-.job-title:hover { color: var(--accent); text-decoration: none; }
+a.job-title:hover { color: var(--accent); text-decoration: none; }
 .job-company { color: var(--muted); margin-top: 0.1rem; }
 .job-reasons { color: var(--muted); font-size: 0.85rem; margin-top: 0.6rem; }
 .job-side {
@@ -270,11 +273,10 @@ p { margin: 0.5rem 0; }
   display: inline-flex;
   align-items: center;
   padding: 0.12rem 0.55rem;
-  border-radius: 999px;
+  border-radius: 12px;
   background: var(--surface-2);
   color: var(--muted);
   font-size: 0.8rem;
-  white-space: nowrap;
 }
 .chip-remote { background: var(--good-soft); color: var(--good); }
 .chip-hybrid { background: var(--accent-soft); color: var(--accent); }
@@ -325,7 +327,7 @@ p.check-fail { color: var(--bad); }
   display: inline-flex;
   align-items: center;
   gap: 0.15rem;
-  border-radius: 999px;
+  border-radius: 22px;
   background: var(--accent-soft);
   color: var(--accent);
   padding: 0.15rem 0.25rem 0.15rem 0.7rem;
@@ -336,6 +338,10 @@ p.check-fail { color: var(--bad); }
   border: none;
   background: none;
   color: inherit;
+  flex: none;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
   padding: 0 0.35rem;
   line-height: 1;
   font-size: 1.05rem;
@@ -375,6 +381,7 @@ input:focus, textarea:focus, select:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
+::placeholder { color: var(--muted); opacity: 1; }
 select { width: auto; cursor: pointer; }
 
 button, .button {
@@ -483,5 +490,5 @@ progress {
   details > summary { margin-top: 0.25rem; }
   .back { margin-bottom: 0; }
   .tag { padding-top: 0; padding-bottom: 0; }
-  .tag button { min-width: 44px; min-height: 44px; justify-content: center; }
+  .tag button { min-width: 44px; min-height: 44px; }
 }
