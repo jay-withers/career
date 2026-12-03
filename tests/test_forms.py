@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from datetime import UTC, date, datetime
 
@@ -193,6 +194,32 @@ def test_a_salary_stored_before_it_was_checked_still_opens_the_page() -> None:
     assert tab.response.status_code == 200
     tab.press("Save", {"min_salary": "70000"})
     assert _profile().preferences.min_salary == 70000
+
+
+def test_saving_repairs_a_limit_stored_as_text() -> None:
+    """The nightly backup alerts until it is."""
+    from career.integrity import check_profile
+
+    odd = JobPreferences(min_salary="65000", max_distance_miles="30")  # type: ignore[arg-type]
+    store.save_profile(Profile(preferences=odd), tolerated=check_profile(Profile(preferences=odd)))
+    _tab("/profile/preferences").press("Save")
+    prefs = _profile().preferences
+    assert (prefs.min_salary, prefs.max_distance_miles) == (65000, 30)
+    assert check_profile(_profile()) == []
+
+
+def test_a_changed_work_arrangement_is_named_as_the_list_does() -> None:
+    stale = _tab("/profile/preferences")
+    _tab("/profile/preferences").press("Save", {"work_arrangement": "remote"})
+    assert "Work arrangement is now Fully remote only" in stale.press("Save").text
+
+
+def test_an_out_of_date_page_counts_as_unsaved_only_with_something_typed() -> None:
+    marked = re.compile(r"<form[^>]* data-unsaved")  # what makes the browser ask
+    untouched, typed = _tab("/profile/preferences"), _tab("/profile/preferences")
+    _tab("/profile/preferences").press("Save", {"min_salary": "70000"})
+    assert not marked.search(untouched.press("Save").text)
+    assert marked.search(typed.press("Save", {"e.g. Azure": "AKS"}).text)
 
 
 # --- skills -----------------------------------------------------------------------

@@ -28,7 +28,7 @@
       {% set f = form_at(request, action) %}
       <details{{ " open" if f.error }}>
         <summary>Edit</summary>
-        <form method="post" action="{{ action }}" {{ "data-unsaved" if f.error }}>
+        <form method="post" action="{{ action }}" {{ "data-unsaved" if f.unsaved(cert.to_dict()) }}>
           {{ problem(f.error) }}
           <label>Name</label><input name="name" value="{{ f.value('name', cert.name) }}" required>
           <label>Issuing organization</label><input name="issuing_org" value="{{ f.value('issuing_org', cert.issuing_org) }}">
@@ -50,7 +50,7 @@
   {% set f = form_at(request, "/profile/certifications") %}
   <details class="add"{{ " open" if f.error }}>
     <summary>Add a certification</summary>
-    <form method="post" action="/profile/certifications" {{ "data-unsaved" if f.error }}>
+    <form method="post" action="/profile/certifications" {{ "data-unsaved" if f.unsaved() }}>
       {{ problem(f.error) }}
       <label>Name</label><input name="name" value="{{ f.value('name') }}" required>
       <label>Issuing organization</label><input name="issuing_org" value="{{ f.value('issuing_org') }}">

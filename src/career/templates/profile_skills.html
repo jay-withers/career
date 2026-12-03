@@ -13,7 +13,7 @@
 
   {#- One form, so adding a skill can't drop one typed for another role. -#}
   {% set f = form_at(request, "/profile/skills") %}
-  <form method="post" action="/profile/skills" {{ "data-unsaved" if f.error }}>
+  <form method="post" action="/profile/skills" {{ "data-unsaved" if f.unsaved() }}>
   {{ enter_saves() }}
   {{ problem(f.error if not f.part) }}
   {% for mark, role in marked_roles %}

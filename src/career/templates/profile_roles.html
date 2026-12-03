@@ -30,7 +30,7 @@
       {% set f = form_at(request, action) %}
       <details{{ " open" if f.error }}>
         <summary>Edit</summary>
-        <form method="post" action="{{ action }}" {{ "data-unsaved" if f.error }}>
+        <form method="post" action="{{ action }}" {{ "data-unsaved" if f.unsaved(role.to_dict()) }}>
           {{ problem(f.error) }}
           <div class="row">
             <div><label>Company</label><input name="company" value="{{ f.value('company', role.company) }}" required></div>
@@ -55,7 +55,7 @@
   {% set f = form_at(request, "/profile/roles") %}
   <details class="add"{{ " open" if f.error }}>
     <summary>Add a role</summary>
-    <form method="post" action="/profile/roles" {{ "data-unsaved" if f.error }}>
+    <form method="post" action="/profile/roles" {{ "data-unsaved" if f.unsaved() }}>
       {{ problem(f.error) }}
       <div class="row">
         <div><label>Company</label><input name="company" value="{{ f.value('company') }}" required></div>

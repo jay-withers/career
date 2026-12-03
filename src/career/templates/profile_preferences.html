@@ -13,7 +13,7 @@
 
   {#- One form, so that no button can drop what was typed beside another. -#}
   {% set f = form_at(request, "/profile/preferences") %}
-  <form method="post" action="/profile/preferences" {{ "data-unsaved" if f.error }}>
+  <form method="post" action="/profile/preferences" {{ "data-unsaved" if f.unsaved(boxes) }}>
   {{ enter_saves() }}
   {#- What the page was opened with, so a page left open puts nothing back: see
       forms.preferences. -#}
@@ -63,7 +63,7 @@
     {{ problem(f.error if f.part in ("", "changed")) }}
     <label>Work arrangement</label>
     <select name="work_arrangement" style="width: 100%;">
-      {% for value, text in [("any", "Any"), ("hybrid", "Remote or hybrid"), ("remote", "Fully remote only")] %}
+      {% for value, text in arrangements.items() %}
         <option value="{{ value }}" {{ "selected" if f.value("work_arrangement", boxes.work_arrangement) == value }}>{{ text }}</option>
       {% endfor %}
     </select>

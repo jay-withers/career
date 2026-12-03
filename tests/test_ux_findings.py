@@ -11,7 +11,7 @@ import pytest
 
 from career import settings as settings_module
 from career import store
-from career.model import Certification, JobsDocument, Profile, Role
+from career.model import Certification, JobPreferences, JobsDocument, Profile, Role
 
 from .browser import Browser
 from .test_api import _signed_in
@@ -19,6 +19,7 @@ from .test_forms import _listing
 
 ROLE = Role(company="Acme", title="Engineer", started=date(2020, 1, 1), skills=("Go",))
 CERT = Certification(name="CKA", issuing_org="CNCF", issued=date(2022, 1, 1))
+LIMITED = JobPreferences(max_distance_miles=30)
 
 
 def _tab(path: str) -> Browser:
@@ -28,7 +29,9 @@ def _tab(path: str) -> Browser:
 def _store_odd(section: str, name: str, value: object) -> None:
     """Change one stored value by hand, past every check."""
     path = pathlib.Path(settings_module.settings().local_profile_path)
-    stored = json.loads(Profile(roles=(ROLE,), certifications=(CERT,)).to_json())
+    stored = json.loads(
+        Profile(roles=(ROLE,), certifications=(CERT,), preferences=LIMITED).to_json()
+    )
     target = stored[section] if section == "preferences" else stored[section][0]
     target[name] = value
     path.write_text(json.dumps(stored), encoding="utf-8")
@@ -84,3 +87,53 @@ def test_a_role_edited_on_a_page_older_than_a_new_skill_keeps_the_skill() -> Non
     stale.press("Save", {"title": "Lead"}, company="Acme")
 
     assert store.load_profile()[0].roles == (replace(ROLE, title="Lead", skills=("Go", "Rust")),)
+
+
+# --- round 2 --------------------------------------------------------------------
+
+
+def _salary() -> float | None:
+    return store.load_profile()[0].preferences.min_salary
+
+
+@pytest.mark.parametrize(
+    ("path", "section", "name", "value"),
+    [
+        ("/profile/preferences", "preferences", "home_location", 5),
+        pytest.param("/profile/preferences", "preferences", "min_salary", 10**400, id="huge"),
+        ("/profile/roles", "roles", "title", 5),
+        ("/profile/roles", "roles", "company", 5),
+        ("/profile/certifications", "certifications", "name", 5),
+    ],
+)
+def test_a_page_opens_with_a_name_town_or_salary_of_the_wrong_type(
+    path: str, section: str, name: str, value: object
+) -> None:
+    store.save_jobs(JobsDocument(listings=(_listing(),)))
+    _store_odd(section, name, value)
+
+    assert _tab(path).response.status_code == 200
+
+
+def test_an_old_preferences_page_does_not_overwrite_a_newer_salary_unasked() -> None:
+    old = _tab("/profile/preferences")
+    _tab("/profile/preferences").press("Save", {"min_salary": "80000"})
+
+    old.press("Save", {"min_salary": "90000"})
+    assert old.response.status_code == 409
+    assert _salary() == 80000
+
+    old.press("Save")
+    assert _salary() == 90000
+
+
+def test_a_change_made_after_a_refusal_is_not_overwritten_unasked_either() -> None:
+    old = _tab("/profile/preferences")
+    other = _tab("/profile/preferences")
+    other.press("Save", {"min_salary": "80000"})
+    old.press("Save")
+    assert old.response.status_code == 409
+    other.press("Save", {"min_salary": "81000"})
+
+    old.press("Save")
+    assert _salary() == 81000

@@ -249,6 +249,7 @@ def preferences_page(request: Request) -> Any:
         {
             "preferences": profile.preferences,
             "boxes": forms.boxes(profile.preferences),
+            "arrangements": forms.ARRANGEMENTS,
             "unmeasurable": forms.unmeasurable(profile.preferences),
             "towns": sorted(UK_PLACES),
         },

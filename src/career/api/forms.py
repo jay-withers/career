@@ -79,15 +79,15 @@ def _text(form: Mapping[str, str], name: str) -> str:
 _FILLERS = frozenset("\u115f\u1160\u2800\u3164\uffa0")
 
 
-def seen(text: str | None) -> str:
-    """`text` trimmed, or "" when nothing in it can be seen: `strip` keeps
-    zero-width characters and the like."""
-    text = text or ""
+def seen(stored: object) -> str:
+    """Text trimmed, or "" when nothing in it can be seen: `strip` keeps
+    zero-width characters and the like. Stored by hand, it may not be text."""
+    text = "" if stored is None else str(stored)
     visible = any(unicodedata.category(c)[0] in "LNPS" and c not in _FILLERS for c in text)
     return text.strip() if visible else ""
 
 
-def named(*names: str | None) -> str:
+def named(*names: object) -> str:
     """What to call something: "Engineer at Acme", less any part that is blank,
     as one stored before names were checked may be. A template global."""
     return " at ".join(name for name in map(seen, names) if name)
@@ -165,7 +165,7 @@ def certification(form: Mapping[str, str]) -> Certification:
 
 def tags(form: Mapping[str, str], kind: str, stored: tuple[str, ...]) -> tuple[str, ...]:
     """One tag list as the form leaves it: less the tag whose remove
-    button was pressed, plus whatever is typed in its box, whichever button was pressed.
+    button was pressed, plus whatever is typed in its box, whichever button was.
 
     Entries are edited one at a time rather than as a comma-separated field, so
     one can contain a comma. See _tags.html.
@@ -189,6 +189,9 @@ PREFERENCE_TAGS = {
     "excluded-companies": "excluded_companies",
 }
 
+
+# The choices for `work_arrangement`, as the page words them.
+ARRANGEMENTS = {"any": "Any", "hybrid": "Remote or hybrid", "remote": "Fully remote only"}
 
 PREFERENCE_BOXES = {
     "work_arrangement": "Work arrangement",
@@ -215,18 +218,17 @@ def preferences(form: Mapping[str, str], stored: JobPreferences) -> JobPreferenc
     The page is one form, so that no button can drop what was typed beside
     another. That would let a page left open put back everything another tab
     had changed, so it carries the values it was opened with (`was_<name>`). A
-    box that still says one of those, when something else is stored by now, was
-    either left alone or typed back to it (a page restored by the Back button
-    does that), and there is no telling which. So that is refused, and the page
+    post that would change a value stored since then is refused, and the page
     given back with today's values as the ones it was opened with
-    (`part="changed"`): saving again then means what the boxes say.
+    (`part="changed"`): saving again then means what the boxes say. Even a box
+    left as it was counts, since it may have been typed back to that.
     """
     now = boxes(stored)
     typed = {name: form[name] for name in now if name in form and form[name] != now[name]}
     changed = [
-        f"{PREFERENCE_BOXES[name]} is now {now[name] or 'blank'}"
-        for name, value in typed.items()
-        if value == form.get(f"was_{name}")
+        f"{PREFERENCE_BOXES[name]} is now {ARRANGEMENTS.get(now[name], now[name]) or 'blank'}"
+        for name in typed
+        if form.get(f"was_{name}", now[name]) != now[name]
     ]
     if changed:
         raise InvalidInput(
@@ -239,6 +241,10 @@ def preferences(form: Mapping[str, str], stored: JobPreferences) -> JobPreferenc
     changes: dict[str, Any] = {
         name: tags(form, kind, getattr(stored, name)) for kind, name in PREFERENCE_TAGS.items()
     }
+    # A limit stored as text: the page shows the number, so that is what is saved.
+    for name in ("min_salary", "max_distance_miles"):
+        if (limit := getattr(stored.usable(), name)) is not None:
+            changes[name] = limit
     if (arrangement := typed.get("work_arrangement")) is not None:
         if arrangement not in WORK_ARRANGEMENTS:
             raise InvalidInput("Pick a work arrangement from the list.")
@@ -307,6 +313,11 @@ def position(entries: Sequence[Role | Certification], mark: str) -> int | None:
 # --- giving a refused form back -----------------------------------------------
 
 
+def _said(stored: Mapping[str, object] | None, name: str) -> str:
+    value = (stored or {}).get(name)
+    return "" if value is None else str(value).replace("\r\n", "\n")
+
+
 @dataclass(frozen=True)
 class FormState:
     """One form on a page: as stored, or as it was typed when it was refused."""
@@ -317,6 +328,17 @@ class FormState:
 
     def value(self, name: str, stored: object = "") -> object:
         return stored if self.posted is None else self.posted.get(name, "")
+
+    def unsaved(self, stored: Mapping[str, object] | None = None) -> bool:
+        """Whether a refused form holds anything typed that isn't stored, which
+        the browser asks about before leaving (base.html). A box still saying
+        what the page was opened with wasn't typed in."""
+        posted = self.posted or {}
+        return any(
+            value.replace("\r\n", "\n") not in (_said(stored, name), posted.get(f"was_{name}"))
+            for name, value in posted.items()
+            if name not in ("add", "remove") and not name.startswith("was_")
+        )
 
 
 @dataclass(frozen=True)

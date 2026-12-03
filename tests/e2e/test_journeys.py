@@ -212,3 +212,24 @@ def test_an_excluded_jobs_buttons_do_not_look_disabled(signed_in: Page) -> None:
     assert card.evaluate(opacity) == "1"
     assert card.locator(".job-moves").evaluate(opacity) == "1"
     assert float(card.locator(".job-main").evaluate(opacity)) < 1
+
+
+def test_a_refusal_with_nothing_typed_does_not_ask_on_leaving(
+    signed_in: Page, console_errors: list[str]
+) -> None:
+    page = signed_in
+    page.goto("/profile/preferences")
+    page.get_by_role("button", name="Add", exact=True).first.click()
+    expect(page.get_by_role("alert")).to_be_visible()
+    asked: list[str] = []
+
+    def accept(dialog: Dialog) -> None:
+        asked.append(dialog.type)
+        dialog.accept()
+
+    page.on("dialog", accept)
+    page.get_by_role("link", name="Roles", exact=True).click()
+    page.wait_for_url("**/profile/roles")
+    console_errors.clear()  # the refusal is a 422, which Chromium logs
+
+    assert asked == []

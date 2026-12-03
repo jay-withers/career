@@ -110,7 +110,7 @@ WORK_ARRANGEMENTS = ("any", "hybrid", "remote")
 def _limit(value: Any) -> float | None:
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return number if math.isfinite(number) and number >= 0 else None
 
@@ -149,14 +149,14 @@ class JobPreferences:
 
     def usable(self) -> JobPreferences:
         """These with a hand-edited oddity read as what it must mean, or as
-        unset: a salary stored as text, a null home. For reading only. Loading
-        keeps what is stored, so nothing changes it but someone retyping it."""
+        unset: a salary stored as text, a null home. Loading keeps
+        what is stored; saving the preferences page is what repairs it."""
         known = self.work_arrangement in WORK_ARRANGEMENTS
         return replace(
             self,
             work_arrangement=self.work_arrangement if known else "any",
             min_salary=_limit(self.min_salary),
-            home_location=self.home_location or "",
+            home_location=str(self.home_location or ""),
             max_distance_miles=_limit(self.max_distance_miles),
         )
 
