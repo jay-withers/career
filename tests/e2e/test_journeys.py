@@ -17,6 +17,7 @@ from .conftest import PASSCODE
 # boards and the model, so no journey presses them.
 PAGES = [
     "/",
+    "/profile",
     "/profile/roles",
     "/profile/certifications",
     "/profile/skills",
@@ -204,14 +205,14 @@ def test_what_a_refused_form_gave_back_still_counts_as_unsaved(
     console_errors.clear()  # the refusal's 422
 
 
-def test_an_excluded_jobs_buttons_do_not_look_disabled(signed_in: Page) -> None:
+def test_an_excluded_job_is_not_faded(signed_in: Page) -> None:
+    """Fading made its small text unreadable and its buttons look disabled."""
     page = signed_in
     page.goto("/jobs?show_excluded=true")
     card = page.locator(".job-excluded").first
-    opacity = "element => getComputedStyle(element).opacity"
-    assert card.evaluate(opacity) == "1"
-    assert card.locator(".job-moves").evaluate(opacity) == "1"
-    assert float(card.locator(".job-main").evaluate(opacity)) < 1
+    faded = """card => [card, ...card.querySelectorAll("*")].filter(
+        element => getComputedStyle(element).opacity !== "1").length"""
+    assert card.evaluate(faded) == 0
 
 
 def test_a_refusal_with_nothing_typed_does_not_ask_on_leaving(
@@ -228,8 +229,57 @@ def test_a_refusal_with_nothing_typed_does_not_ask_on_leaving(
         dialog.accept()
 
     page.on("dialog", accept)
-    page.get_by_role("link", name="Roles", exact=True).click()
-    page.wait_for_url("**/profile/roles")
+    page.get_by_role("link", name="Back to Profile").click()
+    page.wait_for_url("**/profile")
     console_errors.clear()  # the refusal is a 422, which Chromium logs
 
     assert asked == []
+
+
+@pytest.mark.parametrize("path", ["/login", *PAGES])
+def test_every_box_has_a_name(signed_in: Page, path: str) -> None:
+    signed_in.goto(path)
+    nameless = signed_in.locator("input:not([type=hidden]), select, textarea").evaluate_all(
+        """boxes => boxes.filter(box => !box.getAttribute("aria-label")?.trim()
+            && ![...box.labels].some(label => label.textContent.trim()))
+            .map(box => box.outerHTML)"""
+    )
+    assert nameless == []
+    repeated = signed_in.locator("[id]").evaluate_all(
+        "all => all.map(e => e.id).filter((id, i, ids) => ids.indexOf(id) !== i)"
+    )
+    assert repeated == []  # a repeated id names the wrong box
+
+
+@pytest.mark.parametrize(
+    ("path", "targets"),
+    [
+        ("/profile/roles", "details > summary"),
+        ("/profile/certifications", "details > summary"),
+        ("/profile/skills", ".tag button"),
+        ("/profile/preferences", ".tag button"),
+    ],
+)
+def test_small_buttons_are_big_enough_to_tap_on_a_phone(
+    signed_in: Page, path: str, targets: str
+) -> None:
+    signed_in.set_viewport_size({"width": 390, "height": 844})
+    signed_in.goto(path)
+    boxes = [target.bounding_box() for target in signed_in.locator(targets).all()]
+    assert boxes
+    assert [b for b in boxes if b is None or b["height"] < 44 or b["width"] < 44] == []
+
+
+def test_a_role_description_keeps_its_line_breaks(signed_in: Page) -> None:
+    page = signed_in
+    company = f"Hooli {uuid.uuid4().hex[:6]}"
+    page.goto("/profile/roles")
+    page.get_by_text("Add a role").click()
+    form = page.locator('form[action="/profile/roles"]')
+    form.get_by_label("Company").fill(company)
+    form.get_by_label("Title").fill("Engineer")
+    form.get_by_label("Started").fill("2024-02-01")
+    form.get_by_label("Description").fill("Led:\n  - one\n  - two")
+    form.get_by_role("button", name="Add role").click()
+    card = page.locator(".card").filter(has=page.get_by_text(company, exact=True))
+    assert card.locator("p").first.inner_text() == "Led:\n  - one\n  - two"

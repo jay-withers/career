@@ -88,16 +88,6 @@ def test_login_with_wrong_passcode_is_rejected() -> None:
     assert response.status_code == 401
 
 
-def test_profile_redirects_to_roles() -> None:
-    client = _client()
-    client.post("/login", data=login_data(client, "test-passcode"))
-
-    response = client.get("/profile", follow_redirects=False)
-
-    assert response.status_code == 303
-    assert response.headers["location"] == "/profile/roles"
-
-
 def test_home_page_renders_once_authenticated() -> None:
     client = _client()
     client.post("/login", data=login_data(client, "test-passcode"))

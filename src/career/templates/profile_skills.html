@@ -3,13 +3,13 @@
 {% from "_tags.html" import enter_saves, tag_editor %}
 {% block title %}career — skills{% endblock %}
 {% block content %}
+  <a class="back" href="/profile"><span aria-hidden="true">&larr;</span> Back to Profile</a>
   <div class="page-head">
     <div>
-      <h1>Profile</h1>
+      <h1>Skills</h1>
       <p class="subtitle">Used to rank listings and to work out which of your skills are in demand.</p>
     </div>
   </div>
-  {% include "_profile_nav.html" %}
 
   {#- One form, so adding a skill can't drop one typed for another role. -#}
   {% set f = form_at(request, "/profile/skills") %}
@@ -19,13 +19,13 @@
   {% for mark, role in marked_roles %}
     <div class="card">
       <div class="card-title">{{ role.title }} <span class="muted">&middot; {{ role.company }}</span></div>
-      {{ tag_editor(role.skills, mark, f, "Add a skill") }}
+      {{ tag_editor(role.skills, mark, f, "Add a skill to " ~ (named(role.title, role.company) or "this role"), "Add a skill") }}
     </div>
   {% endfor %}
 
   <div class="card">
     <div class="card-title">Additional skills <span class="muted">&middot; not tied to a role</span></div>
-    {{ tag_editor(profile.extra_skills, "extra", f, "Add a skill") }}
+    {{ tag_editor(profile.extra_skills, "extra", f, "Add a skill not tied to a role", "Add a skill") }}
   </div>
   </form>
 {% endblock %}

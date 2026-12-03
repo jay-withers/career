@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -93,6 +94,20 @@ def named(*names: object) -> str:
     return " at ".join(name for name in map(seen, names) if name)
 
 
+# A site typed without its https://: a dotted name, then a port or path if any.
+_SITE = re.compile(r"[^\s/?#:@\\.]+(\.[^\s/?#:@\\.]+)+(:\d+)?([/?#]|$)")
+
+
+def web_link(stored: object) -> str:
+    """Where a stored link goes, or "" if that isn't a website. Never any other
+    scheme: `javascript:` would run in the app's own page. A template filter."""
+    link = seen(stored)
+    if re.match(r"https?://[^\s/]", link, re.IGNORECASE):
+        return link
+    site = link.removeprefix("//")
+    return f"https://{site}" if _SITE.match(site) else ""
+
+
 # A year typed as 26 arrives as 0026.
 FIRST_YEAR = 1900
 LAST_YEAR = 2100
@@ -153,13 +168,16 @@ def certification(form: Mapping[str, str]) -> Certification:
     issued, expires = _date(form, "issued", "Issued"), _date(form, "expires", "Expires")
     if issued is not None and expires is not None and expires < issued:
         raise InvalidInput("A certification can't expire before it was issued.")
+    credential_url = _text(form, "credential_url")
+    if credential_url and not web_link(credential_url):
+        raise InvalidInput("Credential URL isn't a web address.")
     return Certification(
         name=name,
         issuing_org=_text(form, "issuing_org"),
         issued=issued,
         expires=expires,
         credential_id=_text(form, "credential_id"),
-        credential_url=_text(form, "credential_url"),
+        credential_url=credential_url,
     )
 
 
@@ -300,8 +318,19 @@ def marks(entries: Sequence[Role | Certification]) -> list[str]:
 
 
 def newest_first[E: (Role, Certification)](entries: Sequence[E]) -> list[tuple[str, E]]:
-    """Each entry with its mark, in the order the profile's pages list them."""
-    return list(zip(marks(entries), entries, strict=True))[::-1]
+    """Each entry with its mark, in the order the profile's pages list them:
+    current roles, then by start or issue date, undated certifications last. Of
+    two with the same date, the last added is first."""
+    today = date.today()
+
+    def newness(marked: tuple[str, E]) -> tuple[bool, date]:
+        entry = marked[1]
+        if isinstance(entry, Role):
+            return entry.ended is None or entry.ended >= today, entry.started
+        return entry.issued is not None, entry.issued or date.min
+
+    marked = zip(marks(entries), entries, strict=True)
+    return sorted(list(marked)[::-1], key=newness, reverse=True)
 
 
 def position(entries: Sequence[Role | Certification], mark: str) -> int | None:

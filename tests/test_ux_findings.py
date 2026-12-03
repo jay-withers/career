@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -137,3 +138,111 @@ def test_a_change_made_after_a_refusal_is_not_overwritten_unasked_either() -> No
 
     old.press("Save")
     assert _salary() == 81000
+
+
+# --- the profile's pages ----------------------------------------------------------
+
+TODAY = date.today()
+
+
+def _order(page: Browser, *names: str) -> list[str]:
+    """`names` in the order the page's cards are titled with them."""
+    titles = re.findall(r'class="card-title">(.*?)</div>', page.text, re.S)
+    return [name for title in titles for name in names if name in title]
+
+
+@pytest.mark.parametrize("path", ["/profile/roles", "/profile/skills"])
+def test_roles_are_listed_newest_first_with_current_ones_on_top(path: str) -> None:
+    def held(title: str, started: int, ended: date | None) -> Role:
+        return Role(company="Acme", title=title, started=date(started, 1, 1), ended=ended)
+
+    roles = (
+        held("Newest", 2020, date(2021, 1, 1)),
+        held("Current", 2015, None),
+        held("Leaving", 2016, TODAY + timedelta(days=30)),
+        held("Oldest", 2010, date(2011, 1, 1)),
+    )
+    store.save_profile(Profile(roles=roles))
+
+    names = [role.title for role in roles]
+    assert _order(_tab(path), *names) == ["Leaving", "Current", "Newest", "Oldest"]
+    assert store.load_profile()[0].roles == roles
+
+
+def test_certifications_are_listed_newest_first_with_undated_ones_last() -> None:
+    certs = (
+        Certification("Undated", ""),
+        Certification("Newer", "", issued=date(2024, 1, 1)),
+        Certification("Older", "", issued=date(2020, 1, 1)),
+    )
+    store.save_profile(Profile(certifications=certs))
+    page = _tab("/profile/certifications")
+    assert _order(page, "Undated", "Newer", "Older") == ["Newer", "Older", "Undated"]
+
+    page.press("Save", {"issuing_org": "CNCF"}, name="Older")
+    page.press("Yes, delete Newer")
+    assert store.load_profile()[0].certifications == (
+        certs[0],
+        replace(certs[2], issuing_org="CNCF"),
+    )
+
+
+SECTIONS = ["roles", "certifications", "skills", "preferences"]
+
+
+def test_the_profile_page_is_a_tile_for_each_section_and_each_links_back() -> None:
+    tiles = re.findall(r'<a class="card tile" href="/profile/(\w+)"', _tab("/profile").text)
+    assert tiles == SECTIONS
+    for name in SECTIONS:
+        assert '<a class="back" href="/profile">' in _tab(f"/profile/{name}").text
+
+
+@pytest.mark.parametrize(
+    ("days", "says"),
+    [(-1, "Expired"), (0, "Expires soon:"), (90, "Expires soon:"), (91, "Expires")],
+)
+def test_a_certification_says_whether_it_has_expired(days: int, says: str) -> None:
+    expires = TODAY + timedelta(days=days)
+    store.save_profile(Profile(certifications=(replace(CERT, expires=expires),)))
+
+    assert f">{says} {expires:%b %Y}</span>" in _tab("/profile/certifications").text
+
+
+@pytest.mark.parametrize(
+    ("stored", "href"),
+    [
+        ("https://credly.com/b/1?a=b", "https://credly.com/b/1?a=b"),
+        ("HTTP://credly.com", "HTTP://credly.com"),
+        (" www.credly.com/b/1 ", "https://www.credly.com/b/1"),
+        ("//credly.com:443/b", "https://credly.com:443/b"),
+        ("javascript:alert(1)", None),
+        ("javascript:alert(1)//credly.com", None),
+        ("JavaScript://credly.com/%0aalert(1)", None),
+        ("java\tscript:alert(1)", None),
+        ("data:text/html,x", None),
+        ("mailto:me@example.com", None),
+        ("/jobs", None),
+        ("see my email", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_a_credential_link_only_ever_goes_to_a_website(stored: str, href: str | None) -> None:
+    store.save_profile(Profile(certifications=(replace(CERT, credential_url=stored),)))
+
+    [title] = re.findall(
+        r'class="card-title">(.*?)</div>', _tab("/profile/certifications").text, re.S
+    )
+    assert "CKA" in title
+    assert re.findall(r'href="(.*?)"', title) == ([] if href is None else [href])
+
+
+def test_a_credential_link_that_is_not_a_web_address_is_refused_when_typed() -> None:
+    page = _tab("/profile/certifications")
+    page.press("Add certification", {"name": "CKA", "credential_url": "javascript:alert(1)"})
+    assert page.response.status_code == 422
+    assert "Credential URL isn&#39;t a web address" in page.text
+
+    page.press("Add certification", {"credential_url": "credly.com/b/1"})
+    [cert] = store.load_profile()[0].certifications
+    assert cert.credential_url == "credly.com/b/1"
