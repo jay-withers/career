@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import logging
 import urllib.request
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from .model import AdvancementGuidance, MarketInsights, Profile
@@ -49,7 +50,7 @@ SYSTEM_PROMPT = (
 
 _PROMPT_TEMPLATE = """\
 Profile:
-- Titles held: {titles}
+- Titles held, newest first: {titles}
 - Skills: {skills}
 - Certifications: {certifications}
 
@@ -60,8 +61,9 @@ Market signal (from {listing_count} recently fetched job listings):
 
 
 def _build_prompt(profile: Profile, insights: MarketInsights) -> str:
+    by_date = sorted(profile.roles, key=lambda role: role.started, reverse=True)
     return _PROMPT_TEMPLATE.format(
-        titles=", ".join(profile.all_titles) or "none recorded",
+        titles=", ".join(replace(profile, roles=tuple(by_date)).all_titles) or "none recorded",
         skills=", ".join(profile.all_skills) or "none recorded",
         certifications=", ".join(c.name for c in profile.certifications) or "none recorded",
         listing_count=insights.listing_count,

@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 
-from career.advancement import generate_guidance
-from career.model import MarketInsights, Profile
+from career.advancement import _build_prompt, generate_guidance
+from career.model import MarketInsights, Profile, Role
 
 
 def test_generate_guidance_skips_without_api_key() -> None:
@@ -72,3 +72,11 @@ def test_generate_guidance_discards_invalid_json(monkeypatch: pytest.MonkeyPatch
     insights = MarketInsights(generated_at=datetime(2024, 1, 1, tzinfo=UTC), listing_count=5)
 
     assert generate_guidance(Profile(), insights) is None
+
+
+def test_the_prompt_lists_titles_by_date_not_in_the_order_they_were_added() -> None:
+    held = {"Lead": 2022, "Junior": 2012, "Engineer": 2016}
+    roles = tuple(Role("Acme", title, date(year, 1, 1)) for title, year in held.items())
+    insights = MarketInsights(generated_at=datetime(2024, 1, 1, tzinfo=UTC), listing_count=5)
+
+    assert "newest first: Lead, Engineer, Junior\n" in _build_prompt(Profile(roles=roles), insights)
