@@ -224,8 +224,7 @@ def profile_page() -> Any:
 @router.get("/profile/roles", response_class=HTMLResponse)
 def roles_page(request: Request) -> Any:
     profile, _ = store.load_profile()
-    # Newest first, same as every other profile listing.
-    marked = list(zip(forms.marks(profile.roles), profile.roles, strict=True))[::-1]
+    marked = forms.newest_first(profile.roles)
     return _profile_page(
         request, "profile_roles.html", {"profile": profile, "marked_roles": marked}
     )
@@ -234,14 +233,14 @@ def roles_page(request: Request) -> Any:
 @router.get("/profile/certifications", response_class=HTMLResponse)
 def certifications_page(request: Request) -> Any:
     certs = store.load_profile()[0].certifications
-    marked = list(zip(forms.marks(certs), certs, strict=True))[::-1]
+    marked = forms.newest_first(certs)
     return _profile_page(request, "profile_certifications.html", {"marked_certifications": marked})
 
 
 @router.get("/profile/skills", response_class=HTMLResponse)
 def skills_page(request: Request) -> Any:
     profile, _ = store.load_profile()
-    marked = list(zip(forms.marks(profile.roles), profile.roles, strict=True))[::-1]
+    marked = forms.newest_first(profile.roles)
     return _profile_page(
         request, "profile_skills.html", {"profile": profile, "marked_roles": marked}
     )

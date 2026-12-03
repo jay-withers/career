@@ -237,6 +237,11 @@ def marks(entries: Sequence[Role | Certification]) -> list[str]:
     ]
 
 
+def newest_first[E: (Role, Certification)](entries: Sequence[E]) -> list[tuple[str, E]]:
+    """Each entry with its mark, in the order the profile's pages list them."""
+    return list(zip(marks(entries), entries, strict=True))[::-1]
+
+
 def position(entries: Sequence[Role | Certification], mark: str) -> int | None:
     """Where the entry with that mark is now, or None if it isn't there."""
     known = marks(entries)

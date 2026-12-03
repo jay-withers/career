@@ -1,7 +1,7 @@
 {#- One job listing as a card. `tab` is the Jobs page's tab and filter, and adds
     the buttons it reviews with; the home page leaves it off. The score
     breakdown is worked out against `profile` as it is now, so it can
-    differ from the stored score until the next refresh re-scores. -#}
+    differ from the stored score if re-scoring after a save failed. -#}
 {% macro job_card(listing, profile, tab=none) %}
   {% set excluded = listing.match_score == 0 and listing.match_reasons and listing.match_reasons[0].startswith("excluded:") %}
   {% set score = listing.match_score %}
