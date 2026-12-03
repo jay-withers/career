@@ -67,9 +67,7 @@ templates.env.globals["known_place"] = find_known_place
 
 def plain_number(value: float | None) -> str:
     """A stored number as it would be typed: 65000, not 65000.0."""
-    if value is None:
-        return ""
-    return str(int(value)) if value == int(value) else str(value)
+    return "" if value is None else f"{value:.15g}"
 
 
 templates.env.filters["plain_number"] = plain_number

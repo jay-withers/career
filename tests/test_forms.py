@@ -146,6 +146,15 @@ def test_an_unknown_work_arrangement_is_refused_not_guessed() -> None:
     assert tab.response.status_code == 422
 
 
+def test_a_salary_stored_before_it_was_checked_still_opens_the_page() -> None:
+    nan = Profile(preferences=JobPreferences(min_salary=float("nan")))
+    store.save_profile(nan, tolerated=["preferences.min_salary: not a non-negative number"])
+    tab = _tab("/profile/preferences")
+    assert tab.response.status_code == 200
+    tab.press("Save", {"min_salary": "70000"})
+    assert _profile().preferences.min_salary == 70000
+
+
 # --- skills -----------------------------------------------------------------------
 
 
