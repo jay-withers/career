@@ -333,6 +333,11 @@ def test_pressing_a_status_twice_still_offers_undo() -> None:
     assert _status() == "new"
 
 
+def test_a_moved_job_with_no_company_reads_properly() -> None:
+    store.save_jobs(JobsDocument(listings=(_listing(company=""),)))
+    assert "Platform Engineer moved to" in _tab("/jobs").press("Applied").text
+
+
 def test_moving_a_job_that_has_gone_says_so() -> None:
     store.save_jobs(JobsDocument(listings=(_listing(),)))
     tab = _tab("/jobs")
