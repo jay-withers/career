@@ -32,15 +32,15 @@
     --border: #e3e5ea;
     --border-strong: #cfd3db;
     --fg: #1a1c22;
-    --muted: #6a6f7c;
+    --muted: #626774;
     --accent: #3d63dd;
     --accent-fg: #ffffff;
     --accent-soft: rgba(61, 99, 221, 0.1);
-    --good: #13865f;
+    --good: #0e7350;
     --good-soft: rgba(19, 134, 95, 0.1);
-    --warn: #a86a00;
+    --warn: #8f5a00;
     --warn-soft: rgba(168, 106, 0, 0.1);
-    --bad: #c4352f;
+    --bad: #b92f29;
     --bad-soft: rgba(196, 53, 47, 0.08);
     --shadow: 0 1px 2px rgba(20, 24, 40, 0.06);
   }
@@ -69,6 +69,9 @@ p { margin: 0.5rem 0; }
 
 .muted { color: var(--muted); }
 .small { font-size: 0.85rem; }
+.as-typed { white-space: pre-wrap; }
+/* Long words break rather than push the page wider than a phone. */
+.card, .notice, .problem { overflow-wrap: anywhere; }
 
 /* --- top bar ------------------------------------------------------------- */
 
@@ -185,6 +188,7 @@ p { margin: 0.5rem 0; }
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius);
   color: var(--muted);
+  margin-bottom: 0.75rem;
 }
 .empty .actions { justify-content: center; }
 
@@ -214,6 +218,16 @@ p { margin: 0.5rem 0; }
   gap: 0.75rem;
 }
 
+/* A card that opens a page of its own. */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 0.75rem;
+}
+.tile { margin: 0; color: var(--fg); }
+.tile:hover { border-color: var(--accent); text-decoration: none; }
+.back { display: inline-flex; align-items: center; gap: 0.4rem; margin-bottom: 0.75rem; font-weight: 500; }
+
 .stat { font-size: 1.6rem; font-weight: 650; letter-spacing: -0.02em; }
 .stat-label { color: var(--muted); font-size: 0.85rem; }
 
@@ -226,7 +240,7 @@ p { margin: 0.5rem 0; }
 }
 .job-main { flex: 1; min-width: 0; }
 .job-title { color: var(--fg); font-weight: 600; font-size: 1.02rem; }
-.job-title:hover { color: var(--accent); text-decoration: none; }
+a.job-title:hover { color: var(--accent); text-decoration: none; }
 .job-company { color: var(--muted); margin-top: 0.1rem; }
 .job-reasons { color: var(--muted); font-size: 0.85rem; margin-top: 0.6rem; }
 .job-side {
@@ -238,8 +252,8 @@ p { margin: 0.5rem 0; }
 .job { flex-wrap: wrap; }
 .job-moves { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .job > .job-moves { width: 100%; }
-/* Not the buttons, which would look disabled. */
-.job-excluded > :not(.job-moves) { opacity: 0.6; }
+/* Not faded: the small text has to stay readable. */
+.job-excluded { background: none; border-style: dashed; box-shadow: none; }
 .job-excluded .job-reasons { color: var(--bad); }
 
 .score {
@@ -259,15 +273,15 @@ p { margin: 0.5rem 0; }
   display: inline-flex;
   align-items: center;
   padding: 0.12rem 0.55rem;
-  border-radius: 999px;
+  border-radius: 12px;
   background: var(--surface-2);
   color: var(--muted);
   font-size: 0.8rem;
-  white-space: nowrap;
 }
 .chip-remote { background: var(--good-soft); color: var(--good); }
 .chip-hybrid { background: var(--accent-soft); color: var(--accent); }
-.chip-onsite { background: var(--warn-soft); color: var(--warn); }
+.chip-expired { background: var(--bad-soft); color: var(--bad); }
+.chip-onsite, .chip-soon { background: var(--warn-soft); color: var(--warn); }
 
 /* --- score breakdown (see _job.html) ------------------------------------- */
 
@@ -313,7 +327,7 @@ p.check-fail { color: var(--bad); }
   display: inline-flex;
   align-items: center;
   gap: 0.15rem;
-  border-radius: 999px;
+  border-radius: 22px;
   background: var(--accent-soft);
   color: var(--accent);
   padding: 0.15rem 0.25rem 0.15rem 0.7rem;
@@ -324,12 +338,15 @@ p.check-fail { color: var(--bad); }
   border: none;
   background: none;
   color: inherit;
-  opacity: 0.6;
+  flex: none;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
   padding: 0 0.35rem;
   line-height: 1;
   font-size: 1.05rem;
 }
-.tag button:hover { opacity: 1; background: none; }
+.tag button:hover { background: var(--accent-soft); }
 .tag-add { display: flex; gap: 0.5rem; }
 .tag-add input { flex: 1; max-width: 320px; }
 
@@ -364,6 +381,7 @@ input:focus, textarea:focus, select:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
+::placeholder { color: var(--muted); opacity: 1; }
 select { width: auto; cursor: pointer; }
 
 button, .button {
@@ -464,4 +482,13 @@ progress {
   .job-side { flex-direction: row; align-items: center; width: 100%; justify-content: space-between; }
   .bars li { grid-template-columns: 1fr 2.5rem; }
   .bars .bar-track { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* Big enough to tap. */
+@media (max-width: 560px), (pointer: coarse) {
+  details > summary, .back { min-width: 44px; min-height: 44px; align-items: center; }
+  details > summary { margin-top: 0.25rem; }
+  .back { margin-bottom: 0; }
+  .tag { padding-top: 0; padding-bottom: 0; }
+  .tag button { min-width: 44px; min-height: 44px; }
 }

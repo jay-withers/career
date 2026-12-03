@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}career — profile{% endblock %}
+{% block content %}
+  <div class="page-head"><h1>Profile</h1></div>
+  <div class="tiles">
+    {% for href, title, text in [
+      ("/profile/roles", "Roles", "Where you've worked."),
+      ("/profile/certifications", "Certifications", "Qualifications and when they expire."),
+      ("/profile/skills", "Skills", "What listings are ranked by."),
+      ("/profile/preferences", "Job preferences", "Which jobs are searched for and shown."),
+    ] %}
+      <a class="card tile" href="{{ href }}">
+        <div class="card-title">{{ title }}</div>
+        <div class="muted small">{{ text }}</div>
+      </a>
+    {% endfor %}
+  </div>
+{% endblock %}

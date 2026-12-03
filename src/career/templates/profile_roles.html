@@ -1,14 +1,28 @@
 {% extends "base.html" %}
-{% from "_form.html" import delete_step, problem %}
+{% from "_form.html" import box, delete_step, problem %}
 {% block title %}career — roles{% endblock %}
+{% macro role_boxes(form, f, role={}) %}
+  <div class="row">
+    <div>{{ box(form, "company", "Company", f.value("company", role.company), required=true) }}</div>
+    <div>{{ box(form, "title", "Title", f.value("title", role.title), required=true) }}</div>
+  </div>
+  <div class="row">
+    <div>{{ box(form, "started", "Started", f.value("started", role.started), "date", required=true) }}</div>
+    <div>{{ box(form, "ended", "Ended (blank = current)", f.value("ended", role.ended), "date") }}</div>
+  </div>
+  {{ box(form, "location", "Location", f.value("location", role.location)) }}
+  {{ box(form, "employment_type", "Employment type", f.value("employment_type", role.employment_type)) }}
+  <label for="{{ form }}-description">Description</label>
+  <textarea id="{{ form }}-description" name="description" rows="3">{{ f.value("description", role.description) }}</textarea>
+{% endmacro %}
 {% block content %}
+  <a class="back" href="/profile"><span aria-hidden="true">&larr;</span> Back to Profile</a>
   <div class="page-head">
     <div>
-      <h1>Profile</h1>
-      <p class="subtitle">Where you've worked. Skills for each role are on the Skills tab.</p>
+      <h1>Roles</h1>
+      <p class="subtitle">Where you've worked. Skills for each role are on the Skills page.</p>
     </div>
   </div>
-  {% include "_profile_nav.html" %}
 
   {% for mark, role in marked_roles %}
     <div class="card">
@@ -19,7 +33,7 @@
         </div>
         <span class="muted small">{{ role.started.strftime("%b %Y") }} &ndash; {{ role.ended.strftime("%b %Y") if role.ended else "present" }}</span>
       </div>
-      {% if role.description %}<p class="small">{{ role.description }}</p>{% endif %}
+      {% if role.description %}<p class="small as-typed">{{ role.description }}</p>{% endif %}
       {% if role.skills %}
         <div class="chips">
           {% for skill in role.skills %}<span class="chip">{{ skill }}</span>{% endfor %}
@@ -32,17 +46,7 @@
         <summary>Edit</summary>
         <form method="post" action="{{ action }}" {{ "data-unsaved" if f.unsaved(role.to_dict()) }}>
           {{ problem(f.error) }}
-          <div class="row">
-            <div><label>Company</label><input name="company" value="{{ f.value('company', role.company) }}" required></div>
-            <div><label>Title</label><input name="title" value="{{ f.value('title', role.title) }}" required></div>
-          </div>
-          <div class="row">
-            <div><label>Started</label><input type="date" name="started" value="{{ f.value('started', role.started) }}" required></div>
-            <div><label>Ended (blank = current)</label><input type="date" name="ended" value="{{ f.value('ended', role.ended or '') }}"></div>
-          </div>
-          <label>Location</label><input name="location" value="{{ f.value('location', role.location) }}">
-          <label>Employment type</label><input name="employment_type" value="{{ f.value('employment_type', role.employment_type) }}">
-          <label>Description</label><textarea name="description" rows="3">{{ f.value('description', role.description) }}</textarea>
+          {{ role_boxes(mark, f, role) }}
           <div class="form-actions"><button type="submit" class="primary">Save</button></div>
         </form>
       </details>
@@ -57,17 +61,7 @@
     <summary>Add a role</summary>
     <form method="post" action="/profile/roles" {{ "data-unsaved" if f.unsaved() }}>
       {{ problem(f.error) }}
-      <div class="row">
-        <div><label>Company</label><input name="company" value="{{ f.value('company') }}" required></div>
-        <div><label>Title</label><input name="title" value="{{ f.value('title') }}" required></div>
-      </div>
-      <div class="row">
-        <div><label>Started</label><input type="date" name="started" value="{{ f.value('started') }}" required></div>
-        <div><label>Ended (blank = current)</label><input type="date" name="ended" value="{{ f.value('ended') }}"></div>
-      </div>
-      <label>Location</label><input name="location" value="{{ f.value('location') }}">
-      <label>Employment type</label><input name="employment_type" value="{{ f.value('employment_type') }}">
-      <label>Description</label><textarea name="description" rows="3">{{ f.value('description') }}</textarea>
+      {{ role_boxes("new", f) }}
       <div class="form-actions"><button type="submit" class="primary">Add role</button></div>
     </form>
   </details>

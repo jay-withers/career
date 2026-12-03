@@ -1,27 +1,42 @@
 {% extends "base.html" %}
-{% from "_form.html" import delete_step, problem %}
+{% from "_form.html" import box, delete_step, problem %}
 {% block title %}career — certifications{% endblock %}
+{% macro certification_boxes(form, f, cert={}) %}
+  {{ box(form, "name", "Name", f.value("name", cert.name), required=true) }}
+  {{ box(form, "issuing_org", "Issuing organization", f.value("issuing_org", cert.issuing_org)) }}
+  <div class="row">
+    <div>{{ box(form, "issued", "Issued", f.value("issued", cert.issued), "date") }}</div>
+    <div>{{ box(form, "expires", "Expires", f.value("expires", cert.expires), "date") }}</div>
+  </div>
+  {{ box(form, "credential_id", "Credential ID", f.value("credential_id", cert.credential_id)) }}
+  {{ box(form, "credential_url", "Credential URL", f.value("credential_url", cert.credential_url)) }}
+{% endmacro %}
 {% block content %}
+  <a class="back" href="/profile"><span aria-hidden="true">&larr;</span> Back to Profile</a>
   <div class="page-head">
     <div>
-      <h1>Profile</h1>
+      <h1>Certifications</h1>
       <p class="subtitle">Qualifications and when they expire.</p>
     </div>
   </div>
-  {% include "_profile_nav.html" %}
 
   {% for mark, cert in marked_certifications %}
     <div class="card">
       <div class="card-head">
         <div>
           <div class="card-title">
-            {% if cert.credential_url %}<a href="{{ cert.credential_url }}" target="_blank" rel="noopener">{{ cert.name }}</a>{% else %}{{ cert.name }}{% endif %}
+            {% set link = cert.credential_url | web_link %}
+            {% if link %}<a href="{{ link }}" target="_blank" rel="noopener">{{ cert.name }}</a>{% else %}{{ cert.name }}{% endif %}
           </div>
           {% if cert.issuing_org %}<div class="muted">{{ cert.issuing_org }}</div>{% endif %}
         </div>
         <div class="chips" style="margin-top: 0;">
           {% if cert.issued %}<span class="chip">Issued {{ cert.issued.strftime("%b %Y") }}</span>{% endif %}
-          {% if cert.expires %}<span class="chip">Expires {{ cert.expires.strftime("%b %Y") }}</span>{% endif %}
+          {% if cert.expires %}
+            {% set left = cert.expires | days_left %}
+            {% set says, look = ("Expired", "chip-expired") if left < 0 else ("Expires soon:", "chip-soon") if left <= 90 else ("Expires", "") %}
+            <span class="chip {{ look }}">{{ says }} {{ cert.expires.strftime("%b %Y") }}</span>
+          {% endif %}
         </div>
       </div>
       {% set action = "/profile/certifications/" ~ mark %}
@@ -30,14 +45,7 @@
         <summary>Edit</summary>
         <form method="post" action="{{ action }}" {{ "data-unsaved" if f.unsaved(cert.to_dict()) }}>
           {{ problem(f.error) }}
-          <label>Name</label><input name="name" value="{{ f.value('name', cert.name) }}" required>
-          <label>Issuing organization</label><input name="issuing_org" value="{{ f.value('issuing_org', cert.issuing_org) }}">
-          <div class="row">
-            <div><label>Issued</label><input type="date" name="issued" value="{{ f.value('issued', cert.issued or '') }}"></div>
-            <div><label>Expires</label><input type="date" name="expires" value="{{ f.value('expires', cert.expires or '') }}"></div>
-          </div>
-          <label>Credential ID</label><input name="credential_id" value="{{ f.value('credential_id', cert.credential_id) }}">
-          <label>Credential URL</label><input name="credential_url" value="{{ f.value('credential_url', cert.credential_url) }}">
+          {{ certification_boxes(mark, f, cert) }}
           <div class="form-actions"><button type="submit" class="primary">Save</button></div>
         </form>
       </details>
@@ -52,14 +60,7 @@
     <summary>Add a certification</summary>
     <form method="post" action="/profile/certifications" {{ "data-unsaved" if f.unsaved() }}>
       {{ problem(f.error) }}
-      <label>Name</label><input name="name" value="{{ f.value('name') }}" required>
-      <label>Issuing organization</label><input name="issuing_org" value="{{ f.value('issuing_org') }}">
-      <div class="row">
-        <div><label>Issued</label><input type="date" name="issued" value="{{ f.value('issued') }}"></div>
-        <div><label>Expires</label><input type="date" name="expires" value="{{ f.value('expires') }}"></div>
-      </div>
-      <label>Credential ID</label><input name="credential_id" value="{{ f.value('credential_id') }}">
-      <label>Credential URL</label><input name="credential_url" value="{{ f.value('credential_url') }}">
+      {{ certification_boxes("new", f) }}
       <div class="form-actions"><button type="submit" class="primary">Add certification</button></div>
     </form>
   </details>

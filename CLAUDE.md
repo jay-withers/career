@@ -315,7 +315,10 @@ behaviour.
 - **Preferences and Skills are one form each**, so no button drops what was typed
   elsewhere on the page. An out-of-date preferences page is refused, not merged.
 - **Roles and certifications are addressed by their content**, not their list
-  index, so a page left open can't edit or delete the wrong one.
+  index, so a page left open can't edit or delete the wrong one. Pages sort them
+  newest first for display only; the stored order doesn't change.
+- **A link from stored or third-party data goes through `web_link`**, which only
+  allows http and https.
 
 ## Browser tests
 

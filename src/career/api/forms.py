@@ -24,6 +24,7 @@ from typing import Annotated, Any
 from fastapi import Depends, Request, status
 
 from ..distance import find_known_place
+from ..links import web_link
 from ..model import WORK_ARRANGEMENTS, Certification, JobPreferences, Role
 
 
@@ -148,18 +149,24 @@ def role(form: Mapping[str, str]) -> Role:
     )
 
 
-def certification(form: Mapping[str, str]) -> Certification:
+def certification(form: Mapping[str, str], stored: Sequence[Certification] = ()) -> Certification:
+    """`stored` is what is being edited: a credential URL already in it is let
+    through, so that one stored before it was checked holds up no other change."""
     name = _needed(form, "name", "Name")
     issued, expires = _date(form, "issued", "Issued"), _date(form, "expires", "Expires")
     if issued is not None and expires is not None and expires < issued:
         raise InvalidInput("A certification can't expire before it was issued.")
+    credential_url = _text(form, "credential_url")
+    kept = {seen(cert.credential_url) for cert in stored}
+    if credential_url and credential_url not in kept and not web_link(credential_url):
+        raise InvalidInput("Credential URL isn't a web address.")
     return Certification(
         name=name,
         issuing_org=_text(form, "issuing_org"),
         issued=issued,
         expires=expires,
         credential_id=_text(form, "credential_id"),
-        credential_url=_text(form, "credential_url"),
+        credential_url=credential_url,
     )
 
 
@@ -300,8 +307,19 @@ def marks(entries: Sequence[Role | Certification]) -> list[str]:
 
 
 def newest_first[E: (Role, Certification)](entries: Sequence[E]) -> list[tuple[str, E]]:
-    """Each entry with its mark, in the order the profile's pages list them."""
-    return list(zip(marks(entries), entries, strict=True))[::-1]
+    """Each entry with its mark, in the order the profile's pages list them:
+    current roles, then by start or issue date, undated certifications last. Of
+    two with the same date, the last added is first."""
+    today = date.today()
+
+    def newness(marked: tuple[str, E]) -> tuple[bool, date]:
+        entry = marked[1]
+        if isinstance(entry, Role):
+            return entry.ended is None or entry.ended >= today, entry.started
+        return entry.issued is not None, entry.issued or date.min
+
+    marked = zip(marks(entries), entries, strict=True)
+    return sorted(list(marked)[::-1], key=newness, reverse=True)
 
 
 def position(entries: Sequence[Role | Certification], mark: str) -> int | None:

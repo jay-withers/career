@@ -12,7 +12,7 @@ import pathlib
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import urlencode
 
@@ -25,6 +25,7 @@ from fastapi.templating import Jinja2Templates
 from .. import store
 from ..distance import UK_PLACES
 from ..integrity import LISTING_STATUSES
+from ..links import web_link
 from ..matching import breakdown, is_excluded
 from ..matching import work_arrangement as listing_work_arrangement
 from ..model import JobsDocument, Profile
@@ -57,6 +58,8 @@ def utc_time(moment: datetime, fmt: str = "%-d %b %Y, %H:%M") -> str:
 
 
 templates.env.filters["utc_time"] = utc_time
+templates.env.filters["days_left"] = lambda day: (day - date.today()).days
+templates.env.filters["web_link"] = web_link
 # Computed per card at render time, against the profile as it is now — see
 # _job.html, which flags a card whose stored score has since gone stale.
 templates.env.globals["score_breakdown"] = breakdown
@@ -208,11 +211,9 @@ def home(request: Request) -> Any:
 # --- profile -----------------------------------------------------------------
 
 
-@router.get("/profile")
-def profile_page() -> Any:
-    """No page of its own (the home page already shows the profile's counts) —
-    kept as a redirect to the first section so an old `/profile` link works."""
-    return RedirectResponse("/profile/roles", status_code=status.HTTP_303_SEE_OTHER)
+@router.get("/profile", response_class=HTMLResponse)
+def profile_page(request: Request) -> Any:
+    return templates.TemplateResponse(request, "profile.html")
 
 
 @router.get("/profile/roles", response_class=HTMLResponse)
@@ -385,10 +386,11 @@ def update_certification(mark: str, posted: Posted) -> Any:
         index = forms.position(p.certifications, mark)
         if index is None:
             with suppress(InvalidInput):  # as for a role
-                if forms.certification(posted) in p.certifications:
+                if forms.certification(posted, p.certifications) in p.certifications:
                     return p
             raise _edit_lost("certification", "/profile/certifications")
-        return p.with_certification_at(index, forms.certification(posted))
+        cert = forms.certification(posted, p.certifications[index : index + 1])
+        return p.with_certification_at(index, cert)
 
     store.update_profile(change)
     return _done("/profile/certifications")

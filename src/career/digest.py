@@ -30,6 +30,7 @@ import httpx
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from . import store
+from .links import web_link
 from .matching import is_excluded, work_arrangement
 from .model import JobListing, JobsDocument, Profile
 from .settings import optional_secret, settings
@@ -49,6 +50,7 @@ _TEMPLATES = Environment(
     lstrip_blocks=True,
 )
 _TEMPLATES.filters["work_arrangement"] = work_arrangement
+_TEMPLATES.filters["web_link"] = web_link
 
 
 @dataclass(frozen=True)

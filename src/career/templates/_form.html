@@ -16,3 +16,9 @@
     </form>
   </details>
 {% endmacro %}
+
+{#- A box and its label. `form` keeps the id apart from the page's other forms. -#}
+{% macro box(form, name, text, value, type="text", required=false) %}
+  <label for="{{ form }}-{{ name }}">{{ text }}</label>
+  <input id="{{ form }}-{{ name }}" type="{{ type }}" name="{{ name }}" value="{{ value }}" {{ "required" if required }}>
+{% endmacro %}

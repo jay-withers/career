@@ -8,7 +8,7 @@
 {% set arrangement = listing | work_arrangement %}
 [{{ listing.match_score | round | int }}] {{ listing.title }} - {{ listing.company }}{% if listing.location %}, {{ listing.location }}{% endif %}{% if arrangement and labels[arrangement] | lower not in listing.location | lower %} ({{ labels[arrangement] }}){% endif %}
 
-    {{ listing.url }}
+    {{ listing.url | web_link }}
 {% else %}
 {% if has_title_keywords %}Nothing new matched your job preferences this week.{% else %}No title keywords are set in your job preferences, so no jobs are being searched for.{% endif %}
 

@@ -40,7 +40,8 @@
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff; border:1px solid #e3e5ea; border-radius:12px;">
                   <tr>
                     <td style="padding:16px 18px;">
-                      <a href="{{ listing.url }}" style="color:#1a1c22; font-weight:600; font-size:16px; text-decoration:none;">{{ listing.title }}</a>
+                      {% set link = listing.url | web_link %}
+                      {% if link %}<a href="{{ link }}" style="color:#1a1c22; font-weight:600; font-size:16px; text-decoration:none;">{{ listing.title }}</a>{% else %}<span style="color:#1a1c22; font-weight:600; font-size:16px;">{{ listing.title }}</span>{% endif %}
                       <div style="color:#6a6f7c; font-size:14px; margin-top:2px;">
                         {{ listing.company }}{% if listing.location %} &middot; {{ listing.location }}{% endif %}{% if arrangement and labels[arrangement] | lower not in listing.location | lower %} &middot; {{ labels[arrangement] }}{% endif %}
                       </div>

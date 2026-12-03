@@ -3,13 +3,13 @@
 {% from "_tags.html" import enter_saves, tag_editor %}
 {% block title %}career — job preferences{% endblock %}
 {% block content %}
+  <a class="back" href="/profile"><span aria-hidden="true">&larr;</span> Back to Profile</a>
   <div class="page-head">
     <div>
-      <h1>Profile</h1>
+      <h1>Job preferences</h1>
       <p class="subtitle">These decide which jobs are searched for and shown — your roles aren't used for that.</p>
     </div>
   </div>
-  {% include "_profile_nav.html" %}
 
   {#- One form, so that no button can drop what was typed beside another. -#}
   {% set f = form_at(request, "/profile/preferences") %}
@@ -30,7 +30,7 @@
       Engineer". Each is also its own job search, so with none set no jobs
       are searched for.
     </p>
-    {{ tag_editor(preferences.desired_titles, "title-keywords", f, "e.g. Platform Engineer") }}
+    {{ tag_editor(preferences.desired_titles, "title-keywords", f, "Add a title keyword", "e.g. Platform Engineer") }}
   </div>
 
   <div class="card">
@@ -40,7 +40,7 @@
       title). Google sometimes cuts an advert short, so a role that
       mentions one further down its full advert can still be excluded.
     </p>
-    {{ tag_editor(preferences.required_keywords, "description-keywords", f, "e.g. Azure") }}
+    {{ tag_editor(preferences.required_keywords, "description-keywords", f, "Add a description keyword", "e.g. Azure") }}
   </div>
 
   <div class="card">
@@ -49,20 +49,20 @@
       Not a filter — a listing whose location mentions one of these ranks a
       little higher. Use the distance setting below to exclude by location.
     </p>
-    {{ tag_editor(preferences.desired_locations, "locations", f, "e.g. Southampton") }}
+    {{ tag_editor(preferences.desired_locations, "locations", f, "Add a desired location", "e.g. Southampton") }}
   </div>
 
   <div class="card">
     <div class="card-title">Excluded companies <span class="muted small">&middot; optional</span></div>
     <p class="field-help">Listings from these companies are never shown.</p>
-    {{ tag_editor(preferences.excluded_companies, "excluded-companies", f, "e.g. Acme") }}
+    {{ tag_editor(preferences.excluded_companies, "excluded-companies", f, "Add an excluded company", "e.g. Acme") }}
   </div>
 
   <div class="card">
     <div class="card-title">Work arrangement, salary and distance</div>
     {{ problem(f.error if f.part in ("", "changed")) }}
-    <label>Work arrangement</label>
-    <select name="work_arrangement" style="width: 100%;">
+    <label for="work_arrangement">Work arrangement</label>
+    <select id="work_arrangement" name="work_arrangement" style="width: 100%;">
       {% for value, text in arrangements.items() %}
         <option value="{{ value }}" {{ "selected" if f.value("work_arrangement", boxes.work_arrangement) == value }}>{{ text }}</option>
       {% endfor %}
@@ -71,8 +71,9 @@
       "Remote or hybrid" excludes only listings that say they're on-site;
       "Fully remote only" excludes anything that doesn't say it's remote.
     </p>
-    <label>Minimum salary (annual, optional)</label>
+    <label for="min_salary">Minimum salary (annual, optional)</label>
     <input
+      id="min_salary"
       type="number"
       name="min_salary"
       min="0"
@@ -81,15 +82,16 @@
     >
     <div class="row">
       <div>
-        <label>Home location</label>
-        <input name="home_location" value="{{ f.value('home_location', boxes.home_location) }}" list="towns">
+        <label for="home_location">Home location</label>
+        <input id="home_location" name="home_location" value="{{ f.value('home_location', boxes.home_location) }}" list="towns">
         <datalist id="towns">
           {% for town in towns %}<option value="{{ town | title }}"></option>{% endfor %}
         </datalist>
       </div>
       <div>
-        <label>Maximum distance from home, in miles (optional)</label>
+        <label for="max_distance_miles">Maximum distance from home, in miles (optional)</label>
         <input
+          id="max_distance_miles"
           type="number"
           name="max_distance_miles"
           min="0"
