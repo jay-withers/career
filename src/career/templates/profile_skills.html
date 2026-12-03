@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% from "_tags.html" import tag_editor %}
+{% from "_form.html" import problem %}
+{% from "_tags.html" import enter_saves, tag_editor %}
 {% block title %}career — skills{% endblock %}
 {% block content %}
   <div class="page-head">
@@ -10,15 +11,21 @@
   </div>
   {% include "_profile_nav.html" %}
 
-  {% for index, role in indexed_roles %}
+  {#- One form, so adding a skill can't drop one typed for another role. -#}
+  {% set f = form_at(request, "/profile/skills") %}
+  <form method="post" action="/profile/skills" {{ "data-unsaved" if f.unsaved() }}>
+  {{ enter_saves() }}
+  {{ problem(f.error if not f.part) }}
+  {% for mark, role in marked_roles %}
     <div class="card">
       <div class="card-title">{{ role.title }} <span class="muted">&middot; {{ role.company }}</span></div>
-      {{ tag_editor(role.skills, "/profile/skills/roles/" ~ index, "Add a skill") }}
+      {{ tag_editor(role.skills, mark, f, "Add a skill") }}
     </div>
   {% endfor %}
 
   <div class="card">
     <div class="card-title">Additional skills <span class="muted">&middot; not tied to a role</span></div>
-    {{ tag_editor(profile.extra_skills, "/profile/skills/extra", "Add a skill") }}
+    {{ tag_editor(profile.extra_skills, "extra", f, "Add a skill") }}
   </div>
+  </form>
 {% endblock %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_job.html" import job_card %}
+{% from "_job.html" import job_card, move_form %}
 {% from "_refresh.html" import refresh_button %}
 {% block title %}career — jobs{% endblock %}
 {% block content %}
@@ -18,6 +18,13 @@
     {% endfor %}
   </nav>
 
+  {% if moved %}
+    <div class="notice" role="status">
+      <span>{{ named(moved.title, moved.company) }} moved to <a href="/jobs?status_filter={{ moved.status }}">{{ moved.status | capitalize }}</a>.</span>
+      {% call move_form(moved, tab) %}<input type="hidden" name="undoing" value="{{ moved.status }}"><button type="submit" name="new_status" value="{{ moved_from }}">Undo</button>{% endcall %}
+    </div>
+  {% endif %}
+
   {% if excluded %}
     <div class="notice">
       {% if show_excluded %}
@@ -31,7 +38,7 @@
   {% endif %}
 
   {% for listing in listings %}
-    {{ job_card(listing, profile) }}
+    {{ job_card(listing, profile, tab) }}
   {% else %}
     <div class="empty">No listings with status "{{ status_filter }}".</div>
   {% endfor %}

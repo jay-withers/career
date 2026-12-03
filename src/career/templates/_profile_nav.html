@@ -1,6 +1,6 @@
 {% set path = request.url.path %}
 <nav class="tabs">
   {% for href, text in [("/profile/roles", "Roles"), ("/profile/certifications", "Certifications"), ("/profile/skills", "Skills"), ("/profile/preferences", "Job preferences")] %}
-    <a href="{{ href }}" {{ 'aria-current="page"' | safe if path == href }}>{{ text }}</a>
+    <a href="{{ href }}" {{ 'aria-current="page"' | safe if path == href or path.startswith(href ~ "/") }}>{{ text }}</a>
   {% endfor %}
 </nav>

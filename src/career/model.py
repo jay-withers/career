@@ -18,6 +18,7 @@ no lasting loss.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime
 from typing import Any
@@ -106,6 +107,14 @@ class Certification:
 WORK_ARRANGEMENTS = ("any", "hybrid", "remote")
 
 
+def _limit(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) and number >= 0 else None
+
+
 @dataclass(frozen=True)
 class JobPreferences:
     """What to look for beyond the profile itself.
@@ -137,6 +146,19 @@ class JobPreferences:
     min_salary: float | None = None
     home_location: str = "Fareham"
     max_distance_miles: float | None = None
+
+    def usable(self) -> JobPreferences:
+        """These with a hand-edited oddity read as what it must mean, or as
+        unset: a salary stored as text, a null home. Loading keeps
+        what is stored; saving the preferences page is what repairs it."""
+        known = self.work_arrangement in WORK_ARRANGEMENTS
+        return replace(
+            self,
+            work_arrangement=self.work_arrangement if known else "any",
+            min_salary=_limit(self.min_salary),
+            home_location=str(self.home_location or ""),
+            max_distance_miles=_limit(self.max_distance_miles),
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -205,6 +227,9 @@ class Profile:
         roles[index] = role
         return replace(self, roles=tuple(roles))
 
+    def without_role_at(self, index: int) -> Profile:
+        return replace(self, roles=self.roles[:index] + self.roles[index + 1 :])
+
     def with_certification(self, cert: Certification) -> Profile:
         return replace(self, certifications=(*self.certifications, cert))
 
@@ -214,8 +239,9 @@ class Profile:
         certifications[index] = cert
         return replace(self, certifications=tuple(certifications))
 
-    def with_extra_skills(self, extra_skills: tuple[str, ...]) -> Profile:
-        return replace(self, extra_skills=extra_skills)
+    def without_certification_at(self, index: int) -> Profile:
+        kept = self.certifications[:index] + self.certifications[index + 1 :]
+        return replace(self, certifications=kept)
 
     def with_preferences(self, preferences: JobPreferences) -> Profile:
         return replace(self, preferences=preferences)
@@ -406,6 +432,10 @@ class JobsDocument:
 
     def with_guidance(self, guidance: AdvancementGuidance) -> JobsDocument:
         return replace(self, guidance=guidance)
+
+    def listing(self, key: tuple[str, str]) -> JobListing | None:
+        """One listing, by (source, external_id)."""
+        return next((listing for listing in self.listings if listing.key == key), None)
 
     def with_listing_status(self, key: tuple[str, str], status: str) -> JobsDocument:
         """Return a copy with one listing's status changed, by (source, external_id)."""

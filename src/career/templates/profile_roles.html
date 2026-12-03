@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_form.html" import delete_step, problem %}
 {% block title %}career — roles{% endblock %}
 {% block content %}
   <div class="page-head">
@@ -9,7 +10,7 @@
   </div>
   {% include "_profile_nav.html" %}
 
-  {% for index, role in indexed_roles %}
+  {% for mark, role in marked_roles %}
     <div class="card">
       <div class="card-head">
         <div>
@@ -25,42 +26,48 @@
           <a class="small" href="/profile/skills">Edit skills</a>
         </div>
       {% endif %}
-      <details>
+      {% set action = "/profile/roles/" ~ mark %}
+      {% set f = form_at(request, action) %}
+      <details{{ " open" if f.error }}>
         <summary>Edit</summary>
-        <form method="post" action="/profile/roles/{{ index }}">
+        <form method="post" action="{{ action }}" {{ "data-unsaved" if f.unsaved(role.to_dict()) }}>
+          {{ problem(f.error) }}
           <div class="row">
-            <div><label>Company</label><input name="company" value="{{ role.company }}" required></div>
-            <div><label>Title</label><input name="title" value="{{ role.title }}" required></div>
+            <div><label>Company</label><input name="company" value="{{ f.value('company', role.company) }}" required></div>
+            <div><label>Title</label><input name="title" value="{{ f.value('title', role.title) }}" required></div>
           </div>
           <div class="row">
-            <div><label>Started</label><input type="date" name="started" value="{{ role.started }}" required></div>
-            <div><label>Ended (blank = current)</label><input type="date" name="ended" value="{{ role.ended or '' }}"></div>
+            <div><label>Started</label><input type="date" name="started" value="{{ f.value('started', role.started) }}" required></div>
+            <div><label>Ended (blank = current)</label><input type="date" name="ended" value="{{ f.value('ended', role.ended or '') }}"></div>
           </div>
-          <label>Location</label><input name="location" value="{{ role.location }}">
-          <label>Employment type</label><input name="employment_type" value="{{ role.employment_type }}">
-          <label>Description</label><textarea name="description" rows="3">{{ role.description }}</textarea>
+          <label>Location</label><input name="location" value="{{ f.value('location', role.location) }}">
+          <label>Employment type</label><input name="employment_type" value="{{ f.value('employment_type', role.employment_type) }}">
+          <label>Description</label><textarea name="description" rows="3">{{ f.value('description', role.description) }}</textarea>
           <div class="form-actions"><button type="submit" class="primary">Save</button></div>
         </form>
       </details>
+      {{ delete_step(action ~ "/delete", named(role.title, role.company) or "this role", form_at(request, action ~ "/delete").error, "Its skills are deleted with it." if role.skills else "") }}
     </div>
   {% else %}
     <div class="empty">No roles recorded yet.</div>
   {% endfor %}
 
-  <details class="add">
+  {% set f = form_at(request, "/profile/roles") %}
+  <details class="add"{{ " open" if f.error }}>
     <summary>Add a role</summary>
-    <form method="post" action="/profile/roles">
+    <form method="post" action="/profile/roles" {{ "data-unsaved" if f.unsaved() }}>
+      {{ problem(f.error) }}
       <div class="row">
-        <div><label>Company</label><input name="company" required></div>
-        <div><label>Title</label><input name="title" required></div>
+        <div><label>Company</label><input name="company" value="{{ f.value('company') }}" required></div>
+        <div><label>Title</label><input name="title" value="{{ f.value('title') }}" required></div>
       </div>
       <div class="row">
-        <div><label>Started</label><input type="date" name="started" required></div>
-        <div><label>Ended (blank = current)</label><input type="date" name="ended"></div>
+        <div><label>Started</label><input type="date" name="started" value="{{ f.value('started') }}" required></div>
+        <div><label>Ended (blank = current)</label><input type="date" name="ended" value="{{ f.value('ended') }}"></div>
       </div>
-      <label>Location</label><input name="location">
-      <label>Employment type</label><input name="employment_type">
-      <label>Description</label><textarea name="description" rows="3"></textarea>
+      <label>Location</label><input name="location" value="{{ f.value('location') }}">
+      <label>Employment type</label><input name="employment_type" value="{{ f.value('employment_type') }}">
+      <label>Description</label><textarea name="description" rows="3">{{ f.value('description') }}</textarea>
       <div class="form-actions"><button type="submit" class="primary">Add role</button></div>
     </form>
   </details>

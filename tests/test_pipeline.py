@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from career import pipeline, store
-from career.model import JobListing, JobPreferences, JobsDocument
+from career.model import JobListing, JobPreferences, JobsDocument, Profile
 
 
 def _listing(
@@ -78,6 +78,41 @@ def test_run_pipeline_can_skip_guidance(no_fetch: list[int]) -> None:
 
     pipeline.run_pipeline()
     assert no_fetch == [1]
+
+
+def test_preferences_saved_while_a_run_is_fetching_still_count(
+    monkeypatch: pytest.MonkeyPatch, no_fetch: list[int]
+) -> None:
+    listing = _listing("google", "1")
+
+    def fetch(_preferences: JobPreferences) -> list[JobListing]:
+        excluding = JobPreferences(excluded_companies=(listing.company,))
+        store.save_profile(Profile(preferences=excluding))
+        return [listing]
+
+    monkeypatch.setattr(pipeline, "_fetch_all", fetch)
+
+    result = pipeline.run_pipeline(with_guidance=False)
+
+    assert result.listings[0].match_reasons == (f"excluded: you asked to skip {listing.company}",)
+
+
+def test_guidance_uses_the_same_profile_as_the_insights(
+    monkeypatch: pytest.MonkeyPatch, no_fetch: list[int]
+) -> None:
+    newer = Profile(extra_skills=("Rust",))
+
+    def fetch(_preferences: JobPreferences) -> list[JobListing]:
+        store.save_profile(newer)
+        return []
+
+    asked: list[Profile] = []
+    monkeypatch.setattr(pipeline, "_fetch_all", fetch)
+    monkeypatch.setattr(pipeline, "generate_guidance", lambda profile, _i: asked.append(profile))
+
+    pipeline.run_pipeline()
+
+    assert asked == [newer]
 
 
 def test_run_pipeline_refuses_guidance_without_insights(

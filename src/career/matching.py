@@ -252,7 +252,7 @@ def breakdown(listing: JobListing, profile: Profile) -> Breakdown:
     first exclusion — so a listing that fails one preference still shows how
     it does against the rest. Checks are in `score`'s order: the first that
     fails is the reason recorded."""
-    prefs = profile.preferences
+    prefs = profile.preferences.usable()
     checks: list[Check] = []
 
     matched_title = _matching_title(listing.title, prefs.desired_titles)

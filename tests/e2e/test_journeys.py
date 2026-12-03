@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 
 import pytest
 from appkit import testing
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Dialog, Page, expect
 
 from .conftest import PASSCODE
 
@@ -73,4 +73,163 @@ def test_a_new_role_is_listed_after_a_reload(signed_in: Page) -> None:
     page.wait_for_url("**/profile/roles")
 
     page.reload()
-    expect(page.get_by_text(company)).to_be_visible()
+    expect(page.get_by_text(company, exact=True)).to_be_visible()
+
+
+def test_enter_in_a_preference_box_saves_the_whole_page(signed_in: Page) -> None:
+    """Not the first button on the page, which removes a keyword."""
+    page = signed_in
+    page.goto("/profile/preferences")
+    keywords = page.get_by_role("button", name="Remove")
+    before = keywords.count()
+    page.locator('input[name="min_salary"]').fill("61500")
+    page.get_by_placeholder("e.g. Acme").fill(f"Hooli {uuid.uuid4().hex[:6]}")
+    page.get_by_placeholder("e.g. Acme").press("Enter")
+    expect(page.get_by_role("status")).to_have_text("Saved.")
+    expect(keywords).to_have_count(before + 1)
+    expect(page.locator('input[name="min_salary"]')).to_have_value("61500")
+
+
+def _add_role(page: Page, company: str, title: str) -> None:
+    page.goto("/profile/roles")
+    page.get_by_text("Add a role").click()
+    form = page.locator('form[action="/profile/roles"]')
+    form.locator('input[name="company"]').fill(company)
+    form.locator('input[name="title"]').fill(title)
+    form.locator('input[name="started"]').fill("2024-02-01")
+    form.locator('[type="submit"]').click()
+
+
+def test_a_refused_role_opens_on_the_reason(signed_in: Page, console_errors: list[str]) -> None:
+    page = signed_in
+    _add_role(page, "   ", "Kept")
+    expect(page.get_by_role("alert")).to_have_text("Company is needed.")
+    expect(page.get_by_role("alert")).to_be_in_viewport()
+    title = page.locator('form[action="/profile/roles"] input[name="title"]')
+    expect(title).to_have_value("Kept")
+    # The refusal is a 422, which Chromium logs as a failed resource load.
+    assert all(error.startswith("Failed to load resource") for error in console_errors)
+    console_errors.clear()
+
+
+def test_a_role_is_deleted_in_two_steps(signed_in: Page) -> None:
+    page = signed_in
+    company = f"Vandelay {uuid.uuid4().hex[:6]}"
+    _add_role(page, company, "Importer")
+    card = page.locator(".card").filter(has_text=company)
+    confirm = card.get_by_role("button", name=f"Yes, delete Importer at {company}")
+    expect(confirm).to_be_hidden()
+    card.get_by_text("Delete", exact=True).click()
+    confirm.click()
+    expect(page.get_by_role("status")).to_have_text("Deleted.")
+    expect(page.get_by_text(company)).to_have_count(0)
+
+
+def test_a_job_moves_and_comes_back(signed_in: Page) -> None:
+    page = signed_in
+    page.goto("/jobs?show_excluded=true")
+    card = page.locator("article").first
+    title = card.locator(".job-title").inner_text()
+    card.get_by_role("button", name="Applied").click()
+    notice = page.get_by_role("status")
+    expect(notice).to_contain_text(f"{title} at")
+    expect(page.get_by_text("Hide excluded")).to_be_visible()
+    notice.get_by_role("button", name="Undo").click()
+    expect(page.locator("article").get_by_role("link", name=title, exact=True)).to_be_visible()
+
+
+def test_saving_one_role_does_not_silently_drop_an_edit_to_another(signed_in: Page) -> None:
+    """Kept, saved or asked about: anything but gone with "Saved." on the page."""
+    page = signed_in
+    first, second = (f"{name} {uuid.uuid4().hex[:6]}" for name in ("Pied", "Piper"))
+    _add_role(page, first, "Engineer")
+    expect(page.get_by_text(first, exact=True)).to_be_visible()
+    _add_role(page, second, "Engineer")
+    expect(page.get_by_text(second, exact=True)).to_be_visible()
+    asked: list[str] = []
+
+    def dismiss(dialog: Dialog) -> None:
+        asked.append(dialog.type)
+        dialog.dismiss()
+
+    page.on("dialog", dismiss)
+
+    for company, typed in ((first, "half-typed"), (second, "saved")):
+        card = page.locator(".card").filter(has=page.get_by_text(company, exact=True))
+        card.get_by_text("Edit", exact=True).click()
+        card.locator("textarea").fill(typed)
+    card.get_by_role("button", name="Save").click()
+    page.wait_for_timeout(1000)
+
+    texts = page.locator("textarea").evaluate_all("boxes => boxes.map(box => box.value)")
+    assert asked or "half-typed" in texts
+
+
+def test_leaving_with_something_typed_asks_first_but_saving_it_does_not(signed_in: Page) -> None:
+    page = signed_in
+    asked: list[str] = []
+
+    def stay(dialog: Dialog) -> None:
+        asked.append(dialog.type)
+        dialog.dismiss()
+
+    page.on("dialog", stay)
+    for path, box in (
+        ("/profile/preferences", 'input[name="min_salary"]'),
+        ("/profile/skills", 'input[name="add_extra"]'),
+    ):
+        page.goto(path)
+        page.locator(box).press_sequentially("77")
+        page.get_by_role("link", name="Insights").click(no_wait_after=True)
+        page.wait_for_timeout(500)
+        assert asked == ["beforeunload"], path
+        assert urlparse(page.url).path == path
+        asked.clear()
+        page.locator(box).press("Enter")
+        expect(page.get_by_role("status")).to_have_text("Saved.")
+        assert asked == [], path
+
+
+def test_what_a_refused_form_gave_back_still_counts_as_unsaved(
+    signed_in: Page, console_errors: list[str]
+) -> None:
+    page = signed_in
+    _add_role(page, "   ", "Kept")
+    expect(page.get_by_role("alert")).to_have_text("Company is needed.")
+    page.get_by_role("alert").click()  # Chromium only asks someone who has used the page
+    with page.expect_event("dialog") as dialog:
+        page.on("dialog", lambda d: d.accept())
+        page.get_by_role("link", name="Insights").click()
+    assert dialog.value.type == "beforeunload"
+    console_errors.clear()  # the refusal's 422
+
+
+def test_an_excluded_jobs_buttons_do_not_look_disabled(signed_in: Page) -> None:
+    page = signed_in
+    page.goto("/jobs?show_excluded=true")
+    card = page.locator(".job-excluded").first
+    opacity = "element => getComputedStyle(element).opacity"
+    assert card.evaluate(opacity) == "1"
+    assert card.locator(".job-moves").evaluate(opacity) == "1"
+    assert float(card.locator(".job-main").evaluate(opacity)) < 1
+
+
+def test_a_refusal_with_nothing_typed_does_not_ask_on_leaving(
+    signed_in: Page, console_errors: list[str]
+) -> None:
+    page = signed_in
+    page.goto("/profile/preferences")
+    page.get_by_role("button", name="Add", exact=True).first.click()
+    expect(page.get_by_role("alert")).to_be_visible()
+    asked: list[str] = []
+
+    def accept(dialog: Dialog) -> None:
+        asked.append(dialog.type)
+        dialog.accept()
+
+    page.on("dialog", accept)
+    page.get_by_role("link", name="Roles", exact=True).click()
+    page.wait_for_url("**/profile/roles")
+    console_errors.clear()  # the refusal is a 422, which Chromium logs
+
+    assert asked == []

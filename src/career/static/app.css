@@ -235,7 +235,11 @@ p { margin: 0.5rem 0; }
   align-items: flex-end;
   gap: 0.6rem;
 }
-.job-excluded { opacity: 0.6; }
+.job { flex-wrap: wrap; }
+.job-moves { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.job > .job-moves { width: 100%; }
+/* Not the buttons, which would look disabled. */
+.job-excluded > :not(.job-moves) { opacity: 0.6; }
 .job-excluded .job-reasons { color: var(--bad); }
 
 .score {
@@ -361,7 +365,6 @@ input:focus, textarea:focus, select:focus {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 select { width: auto; cursor: pointer; }
-select.compact { padding: 0.25rem 0.5rem; font-size: 0.85rem; }
 
 button, .button {
   display: inline-flex;
@@ -389,6 +392,27 @@ label { display: block; margin: 1rem 0 0.35rem; font-size: 0.85rem; font-weight:
 .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 0.75rem; }
 .form-actions { margin-top: 1.25rem; }
 form.inline { display: inline; }
+/* Why a form was refused. Focused so the page opens on it, so no outline; the
+   margin keeps it clear of the sticky top bar. */
+.problem {
+  border-left: 3px solid var(--bad);
+  padding: 0.35rem 0.75rem;
+  margin: 0.75rem 0;
+  outline: 0;
+  scroll-margin-top: 8rem;
+}
+/* Off the page but still what Enter presses (see _tags.html). */
+.enter-saves { position: absolute; left: -9999px; }
+button.danger { color: var(--bad); border-color: var(--bad); }
+details.delete > summary { color: var(--muted); }
+details.delete form { margin-top: 0.75rem; }
+details.delete .field-help { margin-bottom: 0.5rem; }
+/* Clear of the Save button above it. */
+details[open] + details.delete {
+  margin-top: 1.75rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.75rem;
+}
 
 details > summary {
   list-style: none;

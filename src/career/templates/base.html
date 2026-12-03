@@ -1,3 +1,4 @@
+{% from "_form.html" import problem -%}
 <!doctype html>
 <html lang="en">
 <head>
@@ -19,18 +20,20 @@
           /healthz reports the tag to anyone. -#}
       <span class="brand-group">
         <a class="brand" href="/"><span class="brand-mark">&#9670;</span> career</a>
-        {%- set release = app_version() %}{% if release %}
-        <span class="version">{{ release }}</span>{% endif %}
+        {%- block release %}{% set release = app_version() %}{% if release %}
+        <span class="version">{{ release }}</span>{% endif %}{% endblock %}
       </span>
-      <nav class="main-nav">
+      {% block nav %}<nav class="main-nav">
         <a href="/" {{ 'aria-current="page"' | safe if path == "/" }}>Home</a>
         <a href="/jobs" {{ 'aria-current="page"' | safe if path.startswith("/jobs") }}>Jobs</a>
         <a href="/insights" {{ 'aria-current="page"' | safe if path.startswith("/insights") }}>Insights</a>
         <a href="/profile/roles" {{ 'aria-current="page"' | safe if path.startswith("/profile") }}>Profile</a>
-      </nav>
+      </nav>{% endblock %}
     </div>
   </header>
   <main class="page">
+    {% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+    {{ problem(form_at(request, "").error) }}
     {% block content %}{% endblock %}
   </main>
   <script nonce="{{ request.state.csp_nonce }}">
@@ -49,9 +52,22 @@
       if (progress) progress.hidden = false;
     });
 
-    // `data-autosubmit`: a select that saves as soon as it changes.
-    document.addEventListener('change', function (event) {
-      if ('autosubmit' in event.target.dataset) event.target.form.submit();
+    // Saving one form, or following a link, drops what was typed in the others,
+    // so ask first. `data-unsaved` is a refused form given back: what's in it
+    // was never saved, though it is what the page arrived with.
+    var saving = null;
+    document.addEventListener('submit', function (event) { saving = event.target; });
+    window.addEventListener('beforeunload', function (event) {
+      var unsaved = Array.from(document.forms).some(function (form) {
+        return form !== saving && ('unsaved' in form.dataset || Array.from(form.elements).some(
+          function (box) {
+            if (box.options) return Array.from(box.options).some(
+              function (option) { return option.selected !== option.defaultSelected; });
+            return /^(INPUT|TEXTAREA)$/.test(box.tagName) && box.value !== box.defaultValue;
+          }));
+      });
+      saving = null;  // staying on the page cancels the save
+      if (unsaved) event.preventDefault();
     });
   </script>
 </body>

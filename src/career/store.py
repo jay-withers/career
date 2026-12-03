@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import logging
 import pathlib
+import re
+from collections import Counter
 from collections.abc import Callable, Collection
 from typing import Protocol, Self
 
@@ -109,13 +111,27 @@ def update_jobs(change: Callable[[JobsDocument], JobsDocument]) -> JobsDocument:
     return _update(load_jobs, save_jobs, change, integrity.check_jobs)
 
 
+_POSITION = re.compile(r"\[\d+\]")
+
+
 def _refuse(problems: list[str], tolerated: Collection[str]) -> None:
     """Raise `IntegrityError` for any problem not in `tolerated`, before anything
     is sent: a route or pipeline bug must not be able to put a broken document
     in storage. `tolerated` are problems the stored document already had
     (`_update` passes them), so one old violation can't make every later write
     fail."""
-    new = [p for p in problems if p not in tolerated]
+    # Deleting a role or certification moves the ones after it, so a stored
+    # problem can come back under another position without being a new one.
+    moved = Counter(_POSITION.sub("[]", p) for p in tolerated if p not in problems)
+    new = []
+    for problem in problems:
+        if problem in tolerated:
+            continue
+        kind = _POSITION.sub("[]", problem)
+        if moved[kind]:
+            moved[kind] -= 1
+        else:
+            new.append(problem)
     if new:
         raise IntegrityError(new)
 

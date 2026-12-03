@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_form.html" import delete_step, problem %}
 {% block title %}career — certifications{% endblock %}
 {% block content %}
   <div class="page-head">
@@ -9,7 +10,7 @@
   </div>
   {% include "_profile_nav.html" %}
 
-  {% for index, cert in indexed_certifications %}
+  {% for mark, cert in marked_certifications %}
     <div class="card">
       <div class="card-head">
         <div>
@@ -23,36 +24,42 @@
           {% if cert.expires %}<span class="chip">Expires {{ cert.expires.strftime("%b %Y") }}</span>{% endif %}
         </div>
       </div>
-      <details>
+      {% set action = "/profile/certifications/" ~ mark %}
+      {% set f = form_at(request, action) %}
+      <details{{ " open" if f.error }}>
         <summary>Edit</summary>
-        <form method="post" action="/profile/certifications/{{ index }}">
-          <label>Name</label><input name="name" value="{{ cert.name }}" required>
-          <label>Issuing organization</label><input name="issuing_org" value="{{ cert.issuing_org }}">
+        <form method="post" action="{{ action }}" {{ "data-unsaved" if f.unsaved(cert.to_dict()) }}>
+          {{ problem(f.error) }}
+          <label>Name</label><input name="name" value="{{ f.value('name', cert.name) }}" required>
+          <label>Issuing organization</label><input name="issuing_org" value="{{ f.value('issuing_org', cert.issuing_org) }}">
           <div class="row">
-            <div><label>Issued</label><input type="date" name="issued" value="{{ cert.issued or '' }}"></div>
-            <div><label>Expires</label><input type="date" name="expires" value="{{ cert.expires or '' }}"></div>
+            <div><label>Issued</label><input type="date" name="issued" value="{{ f.value('issued', cert.issued or '') }}"></div>
+            <div><label>Expires</label><input type="date" name="expires" value="{{ f.value('expires', cert.expires or '') }}"></div>
           </div>
-          <label>Credential ID</label><input name="credential_id" value="{{ cert.credential_id }}">
-          <label>Credential URL</label><input name="credential_url" value="{{ cert.credential_url }}">
+          <label>Credential ID</label><input name="credential_id" value="{{ f.value('credential_id', cert.credential_id) }}">
+          <label>Credential URL</label><input name="credential_url" value="{{ f.value('credential_url', cert.credential_url) }}">
           <div class="form-actions"><button type="submit" class="primary">Save</button></div>
         </form>
       </details>
+      {{ delete_step(action ~ "/delete", named(cert.name) or "this certification", form_at(request, action ~ "/delete").error) }}
     </div>
   {% else %}
     <div class="empty">No certifications recorded yet.</div>
   {% endfor %}
 
-  <details class="add">
+  {% set f = form_at(request, "/profile/certifications") %}
+  <details class="add"{{ " open" if f.error }}>
     <summary>Add a certification</summary>
-    <form method="post" action="/profile/certifications">
-      <label>Name</label><input name="name" required>
-      <label>Issuing organization</label><input name="issuing_org">
+    <form method="post" action="/profile/certifications" {{ "data-unsaved" if f.unsaved() }}>
+      {{ problem(f.error) }}
+      <label>Name</label><input name="name" value="{{ f.value('name') }}" required>
+      <label>Issuing organization</label><input name="issuing_org" value="{{ f.value('issuing_org') }}">
       <div class="row">
-        <div><label>Issued</label><input type="date" name="issued"></div>
-        <div><label>Expires</label><input type="date" name="expires"></div>
+        <div><label>Issued</label><input type="date" name="issued" value="{{ f.value('issued') }}"></div>
+        <div><label>Expires</label><input type="date" name="expires" value="{{ f.value('expires') }}"></div>
       </div>
-      <label>Credential ID</label><input name="credential_id">
-      <label>Credential URL</label><input name="credential_url">
+      <label>Credential ID</label><input name="credential_id" value="{{ f.value('credential_id') }}">
+      <label>Credential URL</label><input name="credential_url" value="{{ f.value('credential_url') }}">
       <div class="form-actions"><button type="submit" class="primary">Add certification</button></div>
     </form>
   </details>

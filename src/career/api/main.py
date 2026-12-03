@@ -16,16 +16,23 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
 
 from appkit import csrf, headers, health
 from appkit.integrity import IntegrityError
-from fastapi import Depends, FastAPI, status
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
+from fastapi.exception_handlers import (
+    http_exception_handler,
+    request_validation_exception_handler,
+)
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
 
+from .. import store
 from ..settings import secret, settings
-from . import deps, routes
+from . import deps, forms, routes
 
 logger = logging.getLogger(__name__)
 
@@ -46,9 +53,12 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 def _ready() -> None:
     """Readiness: the cheapest read that proves storage is reachable."""
-    from .. import store
-
     store.load_profile()
+
+
+def _wants_page(request: Request) -> bool:
+    """Whether a browser is asking, rather than a probe, a script or a test."""
+    return "text/html" in request.headers.get("accept", "")
 
 
 def create_app() -> FastAPI:
@@ -83,28 +93,81 @@ def create_app() -> FastAPI:
     if static.is_dir():
         app.mount("/static", StaticFiles(directory=static), name="static")
 
+    async def refuse(
+        request: Request,
+        message: str,
+        status_code: int,
+        *,
+        part: str = "",
+        form: str | None = None,
+    ) -> Response:
+        """Say why a form wasn't saved: on the form itself in a browser, with
+        what was typed kept, and as JSON to anything else."""
+        if not _wants_page(request):
+            return JSONResponse(status_code=status_code, content={"detail": message})
+        posted = await forms.posted(request)
+        # In a thread, as FastAPI runs the pages: it reads storage.
+        return await run_in_threadpool(
+            routes.refused_page, request, posted, message, status_code, part=part, form=form
+        )
+
+    @app.exception_handler(forms.InvalidInput)
+    async def _invalid(request: Request, exc: forms.InvalidInput) -> Response:
+        """A form value refused before anything was written."""
+        return await refuse(request, str(exc), exc.status_code, part=exc.part, form=exc.form)
+
     @app.exception_handler(IntegrityError)
-    async def _broken(_request: Any, exc: IntegrityError) -> JSONResponse:
+    async def _broken(request: Request, exc: IntegrityError) -> Response:
         """A change the store refused because the document would break one of
         its rules: a route or pipeline bug the form checks missed. Nothing was
         written. The detail names positions and board ids, never values."""
         logger.error("write refused: %s", exc)
-        return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            content={"detail": f"Not saved: {exc}"},
-        )
+        return await refuse(request, f"Not saved: {exc}", status.HTTP_422_UNPROCESSABLE_CONTENT)
 
-    @app.exception_handler(routes.ConflictResponse)
-    async def _conflict(_request: Any, exc: routes.ConflictResponse) -> JSONResponse:
+    @app.exception_handler(store.ConflictError)
+    async def _conflict(request: Request, exc: store.ConflictError) -> Response:
         """A write that lost its race twice, after the one retry in
         `store.update_*`. Surfaced rather than swallowed: the person needs to
         know their edit was not recorded, since they are the only one who
         can re-enter it.
         """
-        return JSONResponse(
-            status_code=status.HTTP_409_CONFLICT,
-            content={"detail": str(exc)},
+        logger.warning("write lost its race twice: %s", exc)
+        return await refuse(
+            request,
+            "Something else was saving at the same moment, so this was not saved. Try again.",
+            status.HTTP_409_CONFLICT,
         )
+
+    @app.exception_handler(RequestValidationError)
+    async def _malformed(request: Request, exc: RequestValidationError) -> Response:
+        """An address with a query no page here writes."""
+        if not _wants_page(request):
+            return await request_validation_exception_handler(request, exc)
+        return routes.message_page(
+            request, "That address can't be opened.", status.HTTP_422_UNPROCESSABLE_CONTENT
+        )
+
+    @app.exception_handler(HTTPException)
+    async def _http(request: Request, exc: HTTPException) -> Response:
+        """An address that isn't a page. A redirect to sign in comes this way
+        too, and is left alone."""
+        if exc.status_code < status.HTTP_400_BAD_REQUEST or not _wants_page(request):
+            return await http_exception_handler(request, exc)
+        back = routes.section(request.url.path)
+        if (
+            exc.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+            and request.method == "GET"
+            and back is not None
+        ):
+            # A form's own address, opened by hand or by reopening a tab that
+            # was left on a refused form.
+            return RedirectResponse(back, status_code=status.HTTP_303_SEE_OTHER)
+        message = (
+            "There is no page at this address."
+            if exc.status_code == status.HTTP_404_NOT_FOUND
+            else "That address can't be opened."
+        )
+        return routes.message_page(request, message, exc.status_code)
 
     return app
 
