@@ -7,26 +7,31 @@ reload after adding a role or updating a job's status does not resubmit it.
 from __future__ import annotations
 
 import logging
-import math
 import os
 import pathlib
+from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlencode
 
 from appkit import csrf
 from appkit import manifest as app_manifest
-from fastapi import APIRouter, Form, HTTPException, Request, status
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi import APIRouter, Form, Request, status
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from .. import store
+from ..distance import UK_PLACES, find_known_place
+from ..integrity import LISTING_STATUSES
 from ..matching import breakdown, is_excluded
 from ..matching import work_arrangement as listing_work_arrangement
-from ..model import WORK_ARRANGEMENTS, Certification, Role
-from ..pipeline import run_pipeline
+from ..model import JobsDocument, Profile
+from ..pipeline import rescore, run_pipeline
 from ..settings import settings
-from . import deps
+from . import deps, forms
+from .forms import InvalidInput, Posted
 
 logger = logging.getLogger(__name__)
 
@@ -56,12 +61,53 @@ templates.env.filters["utc_time"] = utc_time
 # _job.html, which flags a card whose stored score has since gone stale.
 templates.env.globals["score_breakdown"] = breakdown
 
+templates.env.globals["form_at"] = forms.form_at
+templates.env.globals["known_place"] = find_known_place
+
+
+def plain_number(value: float | None) -> str:
+    """A stored number as it would be typed: 65000, not 65000.0."""
+    if value is None:
+        return ""
+    return str(int(value)) if value == int(value) else str(value)
+
+
+templates.env.filters["plain_number"] = plain_number
+
 public = APIRouter()
 router = APIRouter()
 
+# What a page says once after a save, by the name the redirect's cookie carries.
+NOTICES = {
+    "saved": "Saved.",
+    "deleted": "Deleted.",
+    "not-rescored": "Saved, but the job list couldn't be scored again, so it may still show the "
+    "old scores. The next save here or refresh of the jobs will put that right.",
+}
+NOTICE_COOKIE = "career_notice"
 
-class ConflictResponse(Exception):
-    """Raised when a write lost its race twice. Handled in main.create_app."""
+
+def _done(path: str, notice: str = "saved") -> Response:
+    """Back to the page, which says so once. A cookie, not a query parameter: a
+    reload would say "Saved" again while dropping something typed since."""
+    response = RedirectResponse(path, status_code=status.HTTP_303_SEE_OTHER)
+    response.set_cookie(
+        NOTICE_COOKIE, notice, max_age=60, httponly=True, samesite="lax", secure=True
+    )
+    return response
+
+
+def _profile_page(request: Request, template: str, context: dict[str, Any]) -> Response:
+    notice = NOTICES.get(request.cookies.get(NOTICE_COOKIE, ""), "")
+    response = templates.TemplateResponse(request, template, {**context, "notice": notice})
+    if notice:
+        response.delete_cookie(NOTICE_COOKIE, httponly=True, samesite="lax", secure=True)
+    return response
+
+
+def signed_in(request: Request) -> bool:
+    """For the message page, which is shown outside the gate too."""
+    return not settings().require_passcode or deps.valid(request.cookies.get(deps.COOKIE_NAME))
 
 
 # --- login ---------------------------------------------------------------
@@ -180,319 +226,208 @@ def profile_page() -> Any:
 @router.get("/profile/roles", response_class=HTMLResponse)
 def roles_page(request: Request) -> Any:
     profile, _ = store.load_profile()
-    # Newest first, same as every other profile listing — but the index each
-    # card's edit form posts back to is its position in profile.roles, the
-    # storage order, not the display order.
-    indexed_roles = list(enumerate(profile.roles))[::-1]
-    return templates.TemplateResponse(
-        request, "profile_roles.html", {"profile": profile, "indexed_roles": indexed_roles}
+    # Newest first, same as every other profile listing.
+    marked = list(zip(forms.marks(profile.roles), profile.roles, strict=True))[::-1]
+    return _profile_page(
+        request, "profile_roles.html", {"profile": profile, "marked_roles": marked}
     )
 
 
 @router.get("/profile/certifications", response_class=HTMLResponse)
 def certifications_page(request: Request) -> Any:
-    profile, _ = store.load_profile()
-    indexed_certifications = list(enumerate(profile.certifications))[::-1]
-    return templates.TemplateResponse(
-        request,
-        "profile_certifications.html",
-        {"profile": profile, "indexed_certifications": indexed_certifications},
-    )
+    certs = store.load_profile()[0].certifications
+    marked = list(zip(forms.marks(certs), certs, strict=True))[::-1]
+    return _profile_page(request, "profile_certifications.html", {"marked_certifications": marked})
 
 
 @router.get("/profile/skills", response_class=HTMLResponse)
 def skills_page(request: Request) -> Any:
     profile, _ = store.load_profile()
-    # Same storage-order index as roles_page, so each role's skills form can
-    # post back to the right role.
-    indexed_roles = list(enumerate(profile.roles))[::-1]
-    return templates.TemplateResponse(
-        request, "profile_skills.html", {"profile": profile, "indexed_roles": indexed_roles}
+    marked = list(zip(forms.marks(profile.roles), profile.roles, strict=True))[::-1]
+    return _profile_page(
+        request, "profile_skills.html", {"profile": profile, "marked_roles": marked}
     )
-
-
-# Skills (and the job preferences' keywords, below) are edited one at a time,
-# as tags — add one, or remove one — rather than as a single comma-separated
-# field, so an entry can contain a comma and there's no list to retype to
-# change one of them. See _tags.html.
-
-
-def _with_tag(tags: tuple[str, ...], tag: str) -> tuple[str, ...]:
-    tag = tag.strip()
-    if not tag or tag.lower() in {t.lower() for t in tags}:
-        return tags
-    return (*tags, tag)
-
-
-def _without_tag(tags: tuple[str, ...], tag: str) -> tuple[str, ...]:
-    return tuple(t for t in tags if t != tag)
-
-
-def _change_role_skills(index: int, edit: Any) -> Any:
-    def change(p: Any) -> Any:
-        if not 0 <= index < len(p.roles):
-            raise HTTPException(status_code=404, detail="no such role")
-        role = p.roles[index]
-        return p.with_role_at(index, replace(role, skills=edit(role.skills)))
-
-    store.update_profile(change)
-    return RedirectResponse("/profile/skills", status_code=status.HTTP_303_SEE_OTHER)
-
-
-@router.post("/profile/skills/roles/{index}/add")
-def add_role_skill(index: int, tag: str = Form(...)) -> Any:
-    return _change_role_skills(index, lambda skills: _with_tag(skills, tag))
-
-
-@router.post("/profile/skills/roles/{index}/remove")
-def remove_role_skill(index: int, tag: str = Form(...)) -> Any:
-    return _change_role_skills(index, lambda skills: _without_tag(skills, tag))
-
-
-@router.post("/profile/skills/extra/add")
-def add_extra_skill(tag: str = Form(...)) -> Any:
-    store.update_profile(lambda p: p.with_extra_skills(_with_tag(p.extra_skills, tag)))
-    return RedirectResponse("/profile/skills", status_code=status.HTTP_303_SEE_OTHER)
-
-
-@router.post("/profile/skills/extra/remove")
-def remove_extra_skill(tag: str = Form(...)) -> Any:
-    store.update_profile(lambda p: p.with_extra_skills(_without_tag(p.extra_skills, tag)))
-    return RedirectResponse("/profile/skills", status_code=status.HTTP_303_SEE_OTHER)
 
 
 @router.get("/profile/preferences", response_class=HTMLResponse)
 def preferences_page(request: Request) -> Any:
     profile, _ = store.load_profile()
-    return templates.TemplateResponse(request, "profile_preferences.html", {"profile": profile})
-
-
-def _invalid(detail: str) -> HTTPException:
-    """A posted value that would store something wrong, refused before any write."""
-    return HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail)
-
-
-def _date_field(value: str, label: str) -> date | None:
-    """A posted date, None when blank. Was `date.fromisoformat` unguarded, which
-    turned a mistyped date into a 500."""
-    if not value.strip():
-        return None
-    try:
-        return date.fromisoformat(value.strip())
-    except ValueError as exc:
-        raise _invalid(f"{label} isn't a date (YYYY-MM-DD).") from exc
-
-
-def _number_field(value: str, label: str) -> float | None:
-    """A posted non-negative number, None when blank. `float` alone accepts
-    "nan" and "inf", and turned anything else into a 500."""
-    if not value.strip():
-        return None
-    try:
-        number = float(value)
-    except ValueError as exc:
-        raise _invalid(f"{label} isn't a number.") from exc
-    if not math.isfinite(number) or number < 0:
-        raise _invalid(f"{label} must be zero or more.")
-    return number
-
-
-def _role(
-    company: str,
-    title: str,
-    started: str,
-    ended: str,
-    location: str,
-    employment_type: str,
-    description: str,
-    skills: tuple[str, ...] = (),
-) -> Role:
-    start = _date_field(started, "Started")
-    if start is None:
-        raise _invalid("Started is required.")
-    end = _date_field(ended, "Ended")
-    if end is not None and end < start:
-        raise _invalid("A role can't end before it starts.")
-    return Role(
-        company=company.strip(),
-        title=title.strip(),
-        started=start,
-        ended=end,
-        location=location.strip(),
-        employment_type=employment_type.strip(),
-        description=description.strip(),
-        skills=skills,
+    return _profile_page(
+        request,
+        "profile_preferences.html",
+        {"preferences": profile.preferences, "towns": sorted(UK_PLACES)},
     )
 
 
-def _certification(
-    name: str,
-    issuing_org: str,
-    issued: str,
-    expires: str,
-    credential_id: str,
-    credential_url: str,
-) -> Certification:
-    issued_on = _date_field(issued, "Issued")
-    expires_on = _date_field(expires, "Expires")
-    if issued_on is not None and expires_on is not None and expires_on < issued_on:
-        raise _invalid("A certification can't expire before it was issued.")
-    return Certification(
-        name=name.strip(),
-        issuing_org=issuing_org.strip(),
-        issued=issued_on,
-        expires=expires_on,
-        credential_id=credential_id.strip(),
-        credential_url=credential_url.strip(),
-    )
+def _save_and_rescore(
+    path: str, change: Callable[[Profile], Profile], notice: str = "saved"
+) -> Response:
+    """Save the profile, then score the stored jobs against it.
+
+    Two documents, so the second write can fail with the first done. The
+    profile is what was typed and it is saved, so that is what the page says,
+    with what is out of date: the next save or pipeline run scores them again.
+    """
+    store.update_profile(change)
+    try:
+        rescore()
+    except Exception:
+        logger.exception("the profile was saved, but the jobs were not scored again")
+        notice = "not-rescored"
+    return _done(path, notice)
+
+
+@router.post("/profile/skills")
+def update_skills(posted: Posted) -> Any:
+    """Every skill list at once, so adding to one can't drop what was typed in
+    another."""
+
+    def change(p: Profile) -> Profile:
+        marks = forms.marks(p.roles)
+        gone = [
+            value
+            for name, value in posted.items()
+            if name.startswith("add_")
+            and value.strip()
+            and name.removeprefix("add_") not in (*marks, "extra")
+        ]
+        kind, _, removed = posted.get("remove", "").partition(" ")
+        if gone or (removed and kind not in (*marks, "extra")):
+            what = f"{', '.join(gone)} wasn't added" if gone else f"{removed} wasn't removed"
+            raise InvalidInput(
+                f"A role was changed or deleted after this page was opened, so {what}. "
+                "Nothing was saved. Check the roles below and try again.",
+                status.HTTP_409_CONFLICT,
+            )
+        roles = tuple(
+            replace(role, skills=forms.tags(posted, mark, role.skills))
+            for mark, role in zip(marks, p.roles, strict=True)
+        )
+        extra = forms.tags(posted, "extra", p.extra_skills)
+        return replace(p, roles=roles, extra_skills=extra)
+
+    return _save_and_rescore("/profile/skills", change)
 
 
 @router.post("/profile/preferences")
-def update_preferences(
-    work_arrangement: str = Form(default="any"),
-    min_salary: str = Form(default=""),
-    home_location: str = Form(default="Fareham"),
-    max_distance_miles: str = Form(default=""),
-) -> Any:
-    salary = _number_field(min_salary, "Minimum salary")
-    distance = _number_field(max_distance_miles, "Maximum distance")
-
-    # The keyword, location and company lists aren't on this form (they're
-    # tags, with their own add/remove routes below), so carry them over.
-    def change(p: Any) -> Any:
-        return p.with_preferences(
-            replace(
-                p.preferences,
-                work_arrangement=(
-                    work_arrangement if work_arrangement in WORK_ARRANGEMENTS else "any"
-                ),
-                min_salary=salary,
-                home_location=home_location.strip() or "Fareham",
-                max_distance_miles=distance,
-            )
-        )
-
-    store.update_profile(change)
-    return RedirectResponse("/profile/preferences", status_code=status.HTTP_303_SEE_OTHER)
+def update_preferences(posted: Posted) -> Any:
+    return _save_and_rescore(
+        "/profile/preferences",
+        lambda p: p.with_preferences(forms.preferences(posted, p.preferences)),
+    )
 
 
-# The URL names the UI uses for JobPreferences' tag lists, mapped to the
-# fields themselves (the keyword two named before they were labelled as
-# keywords).
-_PREFERENCE_TAG_FIELDS = {
-    "title-keywords": "desired_titles",
-    "description-keywords": "required_keywords",
-    "locations": "desired_locations",
-    "excluded-companies": "excluded_companies",
-}
+def _edit_lost(what: str, form: str) -> InvalidInput:
+    """An edit to an entry that isn't as the page showed it. Given back on the
+    form that adds one: on the changed entry's own, saving would overwrite it."""
+    return InvalidInput(
+        f"That {what} was changed or deleted after this page was opened, so your edit wasn't "
+        f"saved. What you typed is here: copy it across, or add it as a new {what}.",
+        status.HTTP_409_CONFLICT,
+        form=form,
+    )
 
 
-def _change_preference_tags(kind: str, edit: Any) -> Any:
-    field_name = _PREFERENCE_TAG_FIELDS.get(kind)
-    if field_name is None:
-        raise HTTPException(status_code=404, detail="no such preference")
-
-    def change(p: Any) -> Any:
-        tags = edit(getattr(p.preferences, field_name))
-        return p.with_preferences(replace(p.preferences, **{field_name: tags}))
-
-    store.update_profile(change)
-    return RedirectResponse("/profile/preferences", status_code=status.HTTP_303_SEE_OTHER)
-
-
-@router.post("/profile/preferences/{kind}/add")
-def add_preference_tag(kind: str, tag: str = Form(...)) -> Any:
-    return _change_preference_tags(kind, lambda tags: _with_tag(tags, tag))
-
-
-@router.post("/profile/preferences/{kind}/remove")
-def remove_preference_tag(kind: str, tag: str = Form(...)) -> Any:
-    return _change_preference_tags(kind, lambda tags: _without_tag(tags, tag))
+def _delete_lost(what: str) -> InvalidInput:
+    return InvalidInput(
+        f"That {what} was already deleted, or changed after this page was opened. "
+        "Nothing was deleted just now.",
+        status.HTTP_409_CONFLICT,
+        form="",
+    )
 
 
 @router.post("/profile/roles")
-def add_role(
-    company: str = Form(...),
-    title: str = Form(...),
-    started: str = Form(...),
-    ended: str = Form(default=""),
-    location: str = Form(default=""),
-    employment_type: str = Form(default=""),
-    description: str = Form(default=""),
-) -> Any:
+def add_role(posted: Posted) -> Any:
     # A new role starts with no skills; they're added on the skills page.
-    role = _role(company, title, started, ended, location, employment_type, description)
+    role = forms.role(posted)
     store.update_profile(lambda p: p.with_role(role))
-    return RedirectResponse("/profile/roles", status_code=status.HTTP_303_SEE_OTHER)
+    return _done("/profile/roles")
 
 
-@router.post("/profile/roles/{index}")
-def update_role(
-    index: int,
-    company: str = Form(...),
-    title: str = Form(...),
-    started: str = Form(...),
-    ended: str = Form(default=""),
-    location: str = Form(default=""),
-    employment_type: str = Form(default=""),
-    description: str = Form(default=""),
-) -> Any:
-    # Parsed before the read, so a bad date is refused without touching storage.
-    checked = _role(company, title, started, ended, location, employment_type, description)
-
-    def change(p: Any) -> Any:
-        if not 0 <= index < len(p.roles):
-            raise HTTPException(status_code=404, detail="no such role")
+@router.post("/profile/roles/{mark}")
+def update_role(mark: str, posted: Posted) -> Any:
+    def change(p: Profile) -> Profile:
+        index = forms.position(p.roles, mark)
+        if index is None:
+            # Save pressed twice: the first one did it.
+            with suppress(InvalidInput):
+                if forms.role(posted) in [replace(r, skills=()) for r in p.roles]:
+                    return p
+            raise _edit_lost("role", "/profile/roles")
         # Skills aren't on this form (they're edited on the skills page), so
         # carry the role's existing ones over rather than clearing them.
-        return p.with_role_at(index, replace(checked, skills=p.roles[index].skills))
+        return p.with_role_at(index, replace(forms.role(posted), skills=p.roles[index].skills))
 
     store.update_profile(change)
-    return RedirectResponse("/profile/roles", status_code=status.HTTP_303_SEE_OTHER)
+    return _done("/profile/roles")
+
+
+@router.post("/profile/roles/{mark}/delete")
+def delete_role(mark: str) -> Any:
+    def change(p: Profile) -> Profile:
+        index = forms.position(p.roles, mark)
+        if index is None:
+            raise _delete_lost("role")
+        return p.without_role_at(index)
+
+    # Its skills go with it, which changes how the jobs score.
+    return _save_and_rescore("/profile/roles", change, "deleted")
 
 
 @router.post("/profile/certifications")
-def add_certification(
-    name: str = Form(...),
-    issuing_org: str = Form(default=""),
-    issued: str = Form(default=""),
-    expires: str = Form(default=""),
-    credential_id: str = Form(default=""),
-    credential_url: str = Form(default=""),
-) -> Any:
-    cert = _certification(name, issuing_org, issued, expires, credential_id, credential_url)
+def add_certification(posted: Posted) -> Any:
+    cert = forms.certification(posted)
     store.update_profile(lambda p: p.with_certification(cert))
-    return RedirectResponse("/profile/certifications", status_code=status.HTTP_303_SEE_OTHER)
+    return _done("/profile/certifications")
 
 
-@router.post("/profile/certifications/{index}")
-def update_certification(
-    index: int,
-    name: str = Form(...),
-    issuing_org: str = Form(default=""),
-    issued: str = Form(default=""),
-    expires: str = Form(default=""),
-    credential_id: str = Form(default=""),
-    credential_url: str = Form(default=""),
-) -> Any:
-    cert = _certification(name, issuing_org, issued, expires, credential_id, credential_url)
-
-    def change(p: Any) -> Any:
-        if not 0 <= index < len(p.certifications):
-            raise HTTPException(status_code=404, detail="no such certification")
-        return p.with_certification_at(index, cert)
+@router.post("/profile/certifications/{mark}")
+def update_certification(mark: str, posted: Posted) -> Any:
+    def change(p: Profile) -> Profile:
+        index = forms.position(p.certifications, mark)
+        if index is None:
+            with suppress(InvalidInput):  # as for a role
+                if forms.certification(posted) in p.certifications:
+                    return p
+            raise _edit_lost("certification", "/profile/certifications")
+        return p.with_certification_at(index, forms.certification(posted))
 
     store.update_profile(change)
-    return RedirectResponse("/profile/certifications", status_code=status.HTTP_303_SEE_OTHER)
+    return _done("/profile/certifications")
+
+
+@router.post("/profile/certifications/{mark}/delete")
+def delete_certification(mark: str) -> Any:
+    def change(p: Profile) -> Profile:
+        index = forms.position(p.certifications, mark)
+        if index is None:
+            raise _delete_lost("certification")
+        return p.without_certification_at(index)
+
+    store.update_profile(change)
+    return _done("/profile/certifications", "deleted")
 
 
 # --- jobs ------------------------------------------------------------------
 
 
 @router.get("/jobs", response_class=HTMLResponse)
-def jobs_page(request: Request, status_filter: str = "new", show_excluded: bool = False) -> Any:
+def jobs_page(
+    request: Request,
+    status_filter: str = "new",
+    show_excluded: bool = False,
+    moved_source: str = "",
+    moved_id: str = "",
+    moved_from: str = "",
+) -> Any:
     profile, _ = store.load_profile()
     jobs, _ = store.load_jobs()
+    # The job just moved, to say where it went and offer to undo it. Read from
+    # the document, so a reload never claims something that isn't so.
+    moved = jobs.listing((moved_source, moved_id))
+    if moved is not None and (moved.status == moved_from or moved_from not in LISTING_STATUSES):
+        moved = None
     listings = [listing for listing in jobs.listings if listing.status == status_filter]
     # A listing a job preference excluded outright stays in the cache (the
     # preference may change, and it's re-scored every run) but isn't worth
@@ -513,18 +448,54 @@ def jobs_page(request: Request, status_filter: str = "new", show_excluded: bool 
             "status_filter": status_filter,
             "excluded": excluded,
             "show_excluded": show_excluded,
+            "tab": _jobs_tab(
+                {"status_filter": status_filter, "show_excluded": str(show_excluded).lower()}
+            ),
             "profile": profile,
             "insights": jobs.insights,
+            "moved": moved,
+            "moved_from": moved_from,
         },
     )
 
 
-@router.post("/jobs/{source}/{external_id}/status")
-def update_job_status(source: str, external_id: str, new_status: str = Form(...)) -> Any:
-    if new_status not in {"new", "reviewed", "dismissed", "applied"}:
-        new_status = "reviewed"
-    store.update_jobs(lambda jobs: jobs.with_listing_status((source, external_id), new_status))
-    return RedirectResponse("/jobs", status_code=status.HTTP_303_SEE_OTHER)
+@router.post("/jobs/status")
+def update_job_status(posted: Posted) -> Any:
+    """Move a job, and go back to the tab it was moved from. The job is named in
+    the form, not the address: the sources choose the ids, and one with a slash
+    in it made an address that matched no route."""
+    key = (posted.get("source", ""), posted.get("external_id", ""))
+    new_status = posted.get("new_status", "")
+    tab = _jobs_tab(posted)
+    if new_status not in LISTING_STATUSES:
+        raise InvalidInput("Pick where to move the job.")
+    previous = ""
+
+    def change(jobs: JobsDocument) -> JobsDocument:
+        nonlocal previous
+        listing = jobs.listing(key)
+        if listing is None:
+            raise InvalidInput("That job is no longer in the list.", status.HTTP_409_CONFLICT)
+        previous = listing.status
+        return jobs.with_listing_status(key, new_status)
+
+    store.update_jobs(change)
+    if previous == new_status:  # pressed twice: it came from this tab
+        previous = tab["status_filter"]
+    moved = {"moved_source": key[0], "moved_id": key[1], "moved_from": previous}
+    return RedirectResponse(
+        f"/jobs?{urlencode({**tab, **moved})}", status_code=status.HTTP_303_SEE_OTHER
+    )
+
+
+def _jobs_tab(posted: Mapping[str, str]) -> dict[str, str]:
+    """The tab and filter a jobs form was posted from, as a query."""
+    tab = {"status_filter": posted.get("status_filter", "")}
+    if tab["status_filter"] not in LISTING_STATUSES:
+        tab["status_filter"] = "new"
+    if posted.get("show_excluded") == "true":
+        tab["show_excluded"] = "true"
+    return tab
 
 
 @router.post("/jobs/refresh")
@@ -553,3 +524,76 @@ def refresh_insights() -> Any:
     """The same pipeline `/jobs/refresh` runs — only the redirect differs."""
     run_pipeline()
     return RedirectResponse("/insights", status_code=status.HTTP_303_SEE_OTHER)
+
+
+# --- refusals ------------------------------------------------------------------
+
+
+# The pages, by the start of their address, for a way back from what's under them.
+SECTIONS = {
+    "/profile/roles": "Roles",
+    "/profile/certifications": "Certifications",
+    "/profile/skills": "Skills",
+    "/profile/preferences": "Job preferences",
+    "/profile": "Profile",
+    "/jobs": "Jobs",
+    "/insights": "Insights",
+}
+
+
+def section(path: str) -> str | None:
+    """The page `path` is under."""
+    return next((s for s in SECTIONS if path == s or path.startswith(f"{s}/")), None)
+
+
+def message_page(request: Request, message: str, status_code: int) -> Response:
+    """A message with a way back, for anything with no form to show it on."""
+    back = section(request.url.path)
+    return templates.TemplateResponse(
+        request,
+        "message.html",
+        {
+            "message": message,
+            "signed_in": signed_in(request),
+            "back": back or "/",
+            "label": SECTIONS.get(back or "", "Home"),
+        },
+        status_code=status_code,
+    )
+
+
+_FORM_PAGES: dict[str | None, Callable[[Request], Response]] = {
+    "/profile/roles": roles_page,
+    "/profile/certifications": certifications_page,
+    "/profile/skills": skills_page,
+    "/profile/preferences": preferences_page,
+    "/insights": insights_page,
+}
+
+
+def refused_page(
+    request: Request,
+    posted: Mapping[str, str],
+    message: str,
+    status_code: int,
+    *,
+    part: str = "",
+    form: str | None = None,
+) -> Response:
+    """The page a refused form was on, with `message` beside the form and what
+    was typed still in it."""
+    back = section(request.url.path)
+    if form is None:
+        # Only the profile's forms have anything typed in them to sit beside.
+        form = request.url.path if request.url.path.startswith("/profile/") else ""
+    request.state.refusal = forms.Refusal(form, forms.FormState(message, part, posted))
+    response: Response
+    if back == "/jobs":
+        tab = _jobs_tab(posted)
+        response = jobs_page(request, tab["status_filter"], "show_excluded" in tab)
+    elif (page := _FORM_PAGES.get(back)) is not None:
+        response = page(request)
+    else:
+        return message_page(request, message, status_code)
+    response.status_code = status_code
+    return response

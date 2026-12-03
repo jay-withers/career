@@ -16,9 +16,9 @@ Through jay-withers/appkit's `appkit.integrity`:
 - the nightly backup judges the copied profile's rules and round trip after
   every copy is in R2, which is where a stored violation is reported.
 
-**A problem names where, never what**: a role or certification by its position
-(there is no route that deletes one, so positions are stable), a listing by
-its source and the board's own id. Never a company, a title or a salary: these
+**A problem names where, never what**: a role or certification by its position,
+which deleting an earlier one changes (`store._refuse` allows for it), a
+listing by its source and the board's own id. Never a company, a title or a salary: these
 lines reach Log Analytics.
 """
 

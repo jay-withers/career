@@ -1,8 +1,8 @@
-{#- One job listing as a card. `with_status` adds the status picker the
-    Jobs page reviews with; the home page leaves it off. The score
+{#- One job listing as a card. `tab` is the Jobs page's tab and filter, and adds
+    the buttons it reviews with; the home page leaves it off. The score
     breakdown is worked out against `profile` as it is now, so it can
     differ from the stored score until the next refresh re-scores. -#}
-{% macro job_card(listing, profile, with_status=true) %}
+{% macro job_card(listing, profile, tab=none) %}
   {% set excluded = listing.match_score == 0 and listing.match_reasons and listing.match_reasons[0].startswith("excluded:") %}
   {% set score = listing.match_score %}
   <article class="card job {{ 'job-excluded' if excluded }}">
@@ -31,17 +31,25 @@
     </div>
     <div class="job-side">
       <span class="score {{ 'score-high' if score >= 60 else 'score-mid' if score >= 30 else 'score-low' }}" title="Match score out of 100">{{ score | round | int }}</span>
-      {% if with_status %}
-        <form method="post" action="/jobs/{{ listing.source }}/{{ listing.external_id }}/status">
-          <select name="new_status" class="compact" data-autosubmit aria-label="Status">
-            {% for option in ["new", "reviewed", "applied", "dismissed"] %}
-              <option value="{{ option }}" {{ "selected" if option == listing.status }}>{{ option | capitalize }}</option>
-            {% endfor %}
-          </select>
-        </form>
-      {% endif %}
     </div>
+    {% if tab %}
+      {% call move_form(listing, tab) %}
+        {% for option, text in [("reviewed", "Reviewed"), ("applied", "Applied"), ("dismissed", "Dismiss"), ("new", "Back to New")] if option != listing.status %}
+          <button type="submit" name="new_status" value="{{ option }}">{{ text }}</button>
+        {% endfor %}
+      {% endcall %}
+    {% endif %}
   </article>
+{% endmacro %}
+
+{#- A form that moves `listing`, then comes back to the tab it is on. -#}
+{% macro move_form(listing, tab) %}
+  <form method="post" action="/jobs/status" class="job-moves" aria-label="Move {{ listing.title }}">
+    <input type="hidden" name="source" value="{{ listing.source }}">
+    <input type="hidden" name="external_id" value="{{ listing.external_id }}">
+    {% for name, value in tab.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    {{ caller() }}
+  </form>
 {% endmacro %}
 
 {% macro score_details(listing, profile, bd) %}

@@ -205,6 +205,9 @@ class Profile:
         roles[index] = role
         return replace(self, roles=tuple(roles))
 
+    def without_role_at(self, index: int) -> Profile:
+        return replace(self, roles=self.roles[:index] + self.roles[index + 1 :])
+
     def with_certification(self, cert: Certification) -> Profile:
         return replace(self, certifications=(*self.certifications, cert))
 
@@ -214,8 +217,9 @@ class Profile:
         certifications[index] = cert
         return replace(self, certifications=tuple(certifications))
 
-    def with_extra_skills(self, extra_skills: tuple[str, ...]) -> Profile:
-        return replace(self, extra_skills=extra_skills)
+    def without_certification_at(self, index: int) -> Profile:
+        kept = self.certifications[:index] + self.certifications[index + 1 :]
+        return replace(self, certifications=kept)
 
     def with_preferences(self, preferences: JobPreferences) -> Profile:
         return replace(self, preferences=preferences)
@@ -406,6 +410,10 @@ class JobsDocument:
 
     def with_guidance(self, guidance: AdvancementGuidance) -> JobsDocument:
         return replace(self, guidance=guidance)
+
+    def listing(self, key: tuple[str, str]) -> JobListing | None:
+        """One listing, by (source, external_id)."""
+        return next((listing for listing in self.listings if listing.key == key), None)
 
     def with_listing_status(self, key: tuple[str, str], status: str) -> JobsDocument:
         """Return a copy with one listing's status changed, by (source, external_id)."""

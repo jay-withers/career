@@ -1,20 +1,25 @@
-{#- A list edited one entry at a time: each value a tag with a remove
-    button, plus a box to add one. Posts `tag` to `<action>/add` and
-    `<action>/remove`. -#}
-{% macro tag_editor(values, action, placeholder="Add") %}
+{% from "_form.html" import problem %}
+{#- A list edited one entry at a time: each value a tag with a remove button,
+    plus a box to add one. Part of the page's one form, so every button saves
+    everything typed on the page (`forms.tags` reads it). `kind` names the list,
+    and `f` is the form's state, for giving back what was typed. -#}
+{% macro tag_editor(values, kind, f, placeholder="Add") %}
   <div class="tags">
     {% for value in values %}
-      <form method="post" action="{{ action }}/remove" class="tag">
-        <input type="hidden" name="tag" value="{{ value }}">
+      <span class="tag">
         {{ value }}
-        <button type="submit" title="Remove {{ value }}" aria-label="Remove {{ value }}">&times;</button>
-      </form>
+        <button type="submit" name="remove" value="{{ kind }} {{ value }}" title="Remove {{ value }}" aria-label="Remove {{ value }}">&times;</button>
+      </span>
     {% else %}
       <span class="muted small">None set.</span>
     {% endfor %}
   </div>
-  <form method="post" action="{{ action }}/add" class="tag-add">
-    <input name="tag" placeholder="{{ placeholder }}" required>
-    <button type="submit">Add</button>
-  </form>
+  {{ problem(f.error if f.part == kind) }}
+  <div class="tag-add">
+    <input name="add_{{ kind }}" value="{{ f.value('add_' ~ kind) }}" placeholder="{{ placeholder }}">
+    <button type="submit" name="add" value="{{ kind }}">Add</button>
+  </div>
 {% endmacro %}
+
+{#- Enter presses a form's first button, which would otherwise be a tag's ×. -#}
+{% macro enter_saves() %}<button type="submit" class="enter-saves" tabindex="-1" aria-hidden="true">Save</button>{% endmacro %}

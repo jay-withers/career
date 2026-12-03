@@ -4,6 +4,7 @@ keeps PROFILE_CONTAINER_URL/JOBS_CONTAINER_URL empty for every test.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -147,8 +148,23 @@ def test_a_violation_already_stored_does_not_block_unrelated_edits() -> None:
 
     path = pathlib.Path(settings_module.settings().local_profile_path)
     path.write_text(_backwards(Profile()).to_json(), encoding="utf-8")
-    store.update_profile(lambda p: p.with_extra_skills(("Terraform",)))
+    store.update_profile(lambda p: replace(p, extra_skills=("Terraform",)))
     assert store.load_profile()[0].extra_skills == ("Terraform",)
+
+
+def test_a_stored_violation_that_moves_up_does_not_block_a_delete() -> None:
+    from appkit.integrity import IntegrityError
+
+    good = Role(company="Acme", title="Engineer", started=date(2020, 1, 1))
+    bad = replace(good, company="Globex", ended=date(2019, 1, 1))
+    store.save_profile(Profile(roles=(good, bad)), tolerated=["roles[1]: ends before it starts"])
+
+    # A second one is still refused, though there is one to tolerate.
+    with pytest.raises(IntegrityError, match=r"roles\[2\]"):
+        store.update_profile(lambda p: p.with_role(bad))
+
+    store.update_profile(lambda p: p.without_role_at(0))
+    assert store.load_profile()[0].roles == (bad,)
 
 
 def test_update_jobs_refuses_a_duplicate_listing() -> None:

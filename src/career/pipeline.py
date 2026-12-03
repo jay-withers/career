@@ -195,6 +195,20 @@ def _fill_descriptions(fetched: list[JobListing], cached: Iterable[JobListing]) 
     return filled
 
 
+def rescore() -> None:
+    """Score the stored listings against the profile as it is now.
+
+    Local: no job board and no model. The profile is read inside the change, so
+    a retry after a conflict scores against the newest one.
+    """
+
+    def change(current: JobsDocument) -> JobsDocument:
+        profile, _ = store.load_profile()
+        return current.with_listings(score_all(current.listings, profile))
+
+    store.update_jobs(change)
+
+
 def run_pipeline(*, with_guidance: bool = True) -> JobsDocument:
     """Fetch, match, regenerate insights and (unless told not to) guidance.
 
@@ -221,6 +235,10 @@ def run_pipeline(*, with_guidance: bool = True) -> JobsDocument:
                 listing = replace(listing, status=existing.status, first_seen=existing.seen_since)
             by_key[listing.key] = listing
 
+        # Read again: fetching takes a while, and preferences saved meanwhile
+        # have already re-scored the list (`rescore`), which scoring against the
+        # ones this run started with would undo.
+        profile, _ = store.load_profile()
         kept = _collapse_reposts(_prune(by_key.values(), set(_configured_sources()), fetched))
         scored = score_all(tuple(kept), profile)
         updated = current.with_listings(scored)

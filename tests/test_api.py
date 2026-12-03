@@ -4,6 +4,8 @@ import pytest
 from appkit import csrf
 from fastapi.testclient import TestClient
 
+from .browser import Browser
+
 
 def login_data(client: TestClient, passcode: str) -> dict[str, str]:
     """What the login form posts: the passcode and the page's CSRF token."""
@@ -106,105 +108,51 @@ def test_home_page_renders_once_authenticated() -> None:
     assert "Top new matches" in response.text
 
 
-def test_editing_a_role_replaces_it_in_place() -> None:
-    client = _client()
-    client.post("/login", data=login_data(client, "test-passcode"))
-    client.post(
-        "/profile/roles",
-        data={"company": "Acme", "title": "Engineer", "started": "2020-01-01"},
-    )
+def test_editing_a_role_replaces_it_in_place_and_keeps_its_skills() -> None:
+    from datetime import date
 
-    response = client.post(
-        "/profile/roles/0",
-        data={"company": "Acme", "title": "Senior Engineer", "started": "2020-01-01"},
-        follow_redirects=False,
-    )
+    from career import store
+    from career.model import Profile, Role
 
-    assert response.status_code == 303
-    assert response.headers["location"] == "/profile/roles"
-    page = client.get("/profile/roles")
-    assert "Senior Engineer" in page.text
+    role = Role(company="Acme", title="Engineer", started=date(2020, 1, 1), skills=("Go",))
+    store.save_profile(Profile(roles=(role,)))
+
+    tab = Browser(_signed_in()).open("/profile/roles").press("Save", {"title": "Senior Engineer"})
+
+    assert tab.response.url.path == "/profile/roles"
+    assert "Senior Engineer" in tab.text
+    [edited] = store.load_profile()[0].roles
+    assert (edited.title, edited.skills) == ("Senior Engineer", ("Go",))
 
 
 def test_adding_and_removing_a_roles_skills_keeps_the_rest_of_the_role() -> None:
+    from datetime import date
+
     from career import store
+    from career.model import Profile, Role
 
-    client = _client()
-    client.post("/login", data=login_data(client, "test-passcode"))
-    client.post(
-        "/profile/roles",
-        data={"company": "Acme", "title": "Engineer", "started": "2020-01-01"},
-    )
-    client.post("/profile/skills/roles/0/add", data={"tag": "Go"})
+    role = Role(company="Acme", title="Engineer", started=date(2020, 1, 1), skills=("Go",))
+    store.save_profile(Profile(roles=(role,)))
+    tab = Browser(_signed_in()).open("/profile/skills")
+    box = next(name for form in tab.forms for name in form.fields if name.startswith("add_"))
 
-    response = client.post(
-        "/profile/skills/roles/0/add", data={"tag": " CI, CD "}, follow_redirects=False
-    )
-    client.post("/profile/skills/roles/0/add", data={"tag": "go"})  # duplicate, ignored
-    client.post("/profile/skills/roles/0/remove", data={"tag": "Go"})
+    tab.press("Add", {box: " CI, CD "})
+    tab.press("Add", {box: "go"})  # a duplicate, ignored
+    tab.press("Remove Go")
 
-    assert response.status_code == 303
-    assert response.headers["location"] == "/profile/skills"
-    profile, _ = store.load_profile()
-    assert profile.roles[0].skills == ("CI, CD",)
-    assert profile.roles[0].title == "Engineer"
-
-
-def test_editing_skills_of_a_nonexistent_role_is_404() -> None:
-    client = _client()
-    client.post("/login", data=login_data(client, "test-passcode"))
-
-    response = client.post("/profile/skills/roles/0/add", data={"tag": "Go"})
-
-    assert response.status_code == 404
+    [edited] = store.load_profile()[0].roles
+    assert (edited.title, edited.skills) == ("Engineer", ("CI, CD",))
 
 
 def test_adding_and_removing_additional_skills() -> None:
     from career import store
 
-    client = _client()
-    client.post("/login", data=login_data(client, "test-passcode"))
+    tab = Browser(_signed_in()).open("/profile/skills")
+    tab.press("Add", {"add_extra": "Python"}).press("Add", {"add_extra": "Kubernetes"})
+    tab.press("Remove Python")
 
-    client.post("/profile/skills/extra/add", data={"tag": "Python"})
-    client.post("/profile/skills/extra/add", data={"tag": "Kubernetes"})
-    client.post("/profile/skills/extra/remove", data={"tag": "Python"})
-
-    profile, _ = store.load_profile()
-    assert profile.extra_skills == ("Kubernetes",)
-    assert "Remove Kubernetes" in client.get("/profile/skills").text
-
-
-def test_editing_a_role_keeps_its_skills() -> None:
-    from career import store
-
-    client = _client()
-    client.post("/login", data=login_data(client, "test-passcode"))
-    client.post(
-        "/profile/roles",
-        data={"company": "Acme", "title": "Engineer", "started": "2020-01-01"},
-    )
-    client.post("/profile/skills/roles/0/add", data={"tag": "Go"})
-
-    client.post(
-        "/profile/roles/0",
-        data={"company": "Acme", "title": "Senior Engineer", "started": "2020-01-01"},
-    )
-
-    profile, _ = store.load_profile()
-    assert profile.roles[0].title == "Senior Engineer"
-    assert profile.roles[0].skills == ("Go",)
-
-
-def test_editing_a_nonexistent_role_is_404() -> None:
-    client = _client()
-    client.post("/login", data=login_data(client, "test-passcode"))
-
-    response = client.post(
-        "/profile/roles/0",
-        data={"company": "Acme", "title": "Engineer", "started": "2020-01-01"},
-    )
-
-    assert response.status_code == 404
+    assert store.load_profile()[0].extra_skills == ("Kubernetes",)
+    assert "Remove Kubernetes" in tab.text
 
 
 def test_refresh_insights_runs_the_pipeline_and_redirects_to_insights(
@@ -247,74 +195,36 @@ def test_saving_preferences_round_trips() -> None:
     assert 'value="30"' in page.text
 
 
-def test_preference_keywords_are_tags_that_survive_saving_the_form() -> None:
+def test_a_preference_keyword_can_contain_a_comma() -> None:
     from career import store
 
-    client = _client()
-    client.post("/login", data=login_data(client, "test-passcode"))
+    tab = Browser(_signed_in()).open("/profile/preferences")
+    tab.press("Add", {"e.g. Platform Engineer": "Engineer, Platform"})
+    tab.press("Save", {"e.g. Southampton": "Southampton"})
 
-    response = client.post(
-        "/profile/preferences/title-keywords/add",
-        data={"tag": "Engineer, Platform"},
-        follow_redirects=False,
-    )
-    client.post("/profile/preferences/title-keywords/add", data={"tag": "Staff Engineer"})
-    client.post("/profile/preferences/title-keywords/remove", data={"tag": "Staff Engineer"})
-    client.post("/profile/preferences/description-keywords/add", data={"tag": "Azure"})
-    client.post("/profile/preferences/description-keywords/add", data={"tag": "AKS"})
-    client.post("/profile/preferences/locations/add", data={"tag": "Southampton"})
-    client.post("/profile/preferences/excluded-companies/add", data={"tag": "Globex, Inc."})
-    client.post("/profile/preferences", data={"min_salary": "65000"})
-
-    assert response.status_code == 303
-    assert response.headers["location"] == "/profile/preferences"
     prefs = store.load_profile()[0].preferences
-    # A comma inside a title keyword is kept rather than splitting it in two.
     assert prefs.desired_titles == ("Engineer, Platform",)
-    assert prefs.required_keywords == ("Azure", "AKS")
     assert prefs.desired_locations == ("Southampton",)
-    assert prefs.excluded_companies == ("Globex, Inc.",)
-    assert prefs.min_salary == 65000
-
-
-def test_an_unknown_preference_tag_list_is_404() -> None:
-    client = _client()
-    client.post("/login", data=login_data(client, "test-passcode"))
-
-    response = client.post("/profile/preferences/nonsense/add", data={"tag": "x"})
-
-    assert response.status_code == 404
 
 
 def test_saving_preferences_with_blank_optional_fields_clears_them() -> None:
-    client = _client()
-    client.post("/login", data=login_data(client, "test-passcode"))
-    client.post("/profile/preferences", data={"min_salary": "65000", "max_distance_miles": "30"})
+    from career import store
 
-    client.post("/profile/preferences", data={})
+    tab = Browser(_signed_in()).open("/profile/preferences")
+    tab.press("Save", {"min_salary": "65000", "max_distance_miles": "30"})
+    tab.press("Save", {"min_salary": "", "max_distance_miles": ""})
 
-    page = client.get("/profile/preferences")
-    assert "65000" not in page.text
-    assert 'value="30"' not in page.text
-    # An unset home_location falls back to the default rather than blanking.
-    assert 'value="Fareham"' in page.text
+    prefs = store.load_profile()[0].preferences
+    assert (prefs.min_salary, prefs.max_distance_miles) == (None, None)
 
 
 def test_editing_a_certification_replaces_it_in_place() -> None:
-    client = _client()
-    client.post("/login", data=login_data(client, "test-passcode"))
-    client.post("/profile/certifications", data={"name": "AZ-104", "issuing_org": "Microsoft"})
+    tab = Browser(_signed_in()).open("/profile/certifications")
+    tab.press("Add certification", {"name": "AZ-104", "issuing_org": "Microsoft"})
+    tab.press("Save", {"issuing_org": "Microsoft Corp"})
 
-    response = client.post(
-        "/profile/certifications/0",
-        data={"name": "AZ-104", "issuing_org": "Microsoft Corp"},
-        follow_redirects=False,
-    )
-
-    assert response.status_code == 303
-    assert response.headers["location"] == "/profile/certifications"
-    page = client.get("/profile/certifications")
-    assert "Microsoft Corp" in page.text
+    assert tab.response.url.path == "/profile/certifications"
+    assert "Microsoft Corp" in tab.text
 
 
 def test_refresh_jobs_skips_the_slow_guidance_step(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -455,17 +365,8 @@ def test_editing_a_role_to_end_before_it_starts_is_refused() -> None:
         Profile(roles=(Role(company="Acme", title="Engineer", started=date(2020, 1, 1)),))
     )
     before = _profile_bytes()
-    response = _signed_in().post(
-        "/profile/roles/0",
-        data={
-            "company": "Acme",
-            "title": "Engineer",
-            "started": "2020-01-01",
-            "ended": "2019-01-01",
-        },
-        follow_redirects=False,
-    )
-    assert response.status_code == 422
+    tab = Browser(_signed_in()).open("/profile/roles").press("Save", {"ended": "2019-01-01"})
+    assert tab.response.status_code == 422
     assert _profile_bytes() == before
 
 

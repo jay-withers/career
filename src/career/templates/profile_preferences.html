@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% from "_tags.html" import tag_editor %}
+{% from "_form.html" import problem %}
+{% from "_tags.html" import enter_saves, tag_editor %}
 {% block title %}career — job preferences{% endblock %}
 {% block content %}
   <div class="page-head">
@@ -10,6 +11,21 @@
   </div>
   {% include "_profile_nav.html" %}
 
+  {#- One form, so that no button can drop what was typed beside another. -#}
+  {% set f = form_at(request, "/profile/preferences") %}
+  <form method="post" action="/profile/preferences">
+  {{ enter_saves() }}
+  {#- What the page was opened with, so a page left open puts nothing back: see
+      forms.preferences. -#}
+  {% for name, stored in [
+    ("work_arrangement", preferences.work_arrangement),
+    ("min_salary", preferences.min_salary | plain_number),
+    ("home_location", preferences.home_location),
+    ("max_distance_miles", preferences.max_distance_miles | plain_number),
+  ] %}
+    <input type="hidden" name="was_{{ name }}" value="{{ f.value('was_' ~ name, stored) }}">
+  {% endfor %}
+
   <div class="card">
     <div class="card-title">Title keywords</div>
     <p class="field-help">
@@ -19,7 +35,7 @@
       Engineer". Each is also its own job search, so with none set no jobs
       are searched for.
     </p>
-    {{ tag_editor(profile.preferences.desired_titles, "/profile/preferences/title-keywords", "e.g. Platform Engineer") }}
+    {{ tag_editor(preferences.desired_titles, "title-keywords", f, "e.g. Platform Engineer") }}
   </div>
 
   <div class="card">
@@ -29,7 +45,7 @@
       title). Google sometimes cuts an advert short, so a role that
       mentions one further down its full advert can still be excluded.
     </p>
-    {{ tag_editor(profile.preferences.required_keywords, "/profile/preferences/description-keywords", "e.g. Azure") }}
+    {{ tag_editor(preferences.required_keywords, "description-keywords", f, "e.g. Azure") }}
   </div>
 
   <div class="card">
@@ -38,21 +54,22 @@
       Not a filter — a listing whose location mentions one of these ranks a
       little higher. Use the distance setting below to exclude by location.
     </p>
-    {{ tag_editor(profile.preferences.desired_locations, "/profile/preferences/locations", "e.g. Southampton") }}
+    {{ tag_editor(preferences.desired_locations, "locations", f, "e.g. Southampton") }}
   </div>
 
   <div class="card">
     <div class="card-title">Excluded companies <span class="muted small">&middot; optional</span></div>
     <p class="field-help">Listings from these companies are never shown.</p>
-    {{ tag_editor(profile.preferences.excluded_companies, "/profile/preferences/excluded-companies", "e.g. Acme") }}
+    {{ tag_editor(preferences.excluded_companies, "excluded-companies", f, "e.g. Acme") }}
   </div>
 
-  <form method="post" action="/profile/preferences" class="card">
+  <div class="card">
     <div class="card-title">Work arrangement, salary and distance</div>
+    {{ problem(f.error if not f.part) }}
     <label>Work arrangement</label>
     <select name="work_arrangement" style="width: 100%;">
       {% for value, text in [("any", "Any"), ("hybrid", "Remote or hybrid"), ("remote", "Fully remote only")] %}
-        <option value="{{ value }}" {{ "selected" if profile.preferences.work_arrangement == value }}>{{ text }}</option>
+        <option value="{{ value }}" {{ "selected" if f.value("work_arrangement", preferences.work_arrangement) == value }}>{{ text }}</option>
       {% endfor %}
     </select>
     <p class="field-help">
@@ -64,13 +81,16 @@
       type="number"
       name="min_salary"
       min="0"
-      step="1000"
-      value="{{ profile.preferences.min_salary | int if profile.preferences.min_salary is not none else '' }}"
+      step="any"
+      value="{{ f.value('min_salary', preferences.min_salary | plain_number) }}"
     >
     <div class="row">
       <div>
         <label>Home location</label>
-        <input name="home_location" value="{{ profile.preferences.home_location }}">
+        <input name="home_location" value="{{ f.value('home_location', preferences.home_location) }}" list="towns" required>
+        <datalist id="towns">
+          {% for town in towns %}<option value="{{ town | title }}"></option>{% endfor %}
+        </datalist>
       </div>
       <div>
         <label>Maximum distance from home, in miles (optional)</label>
@@ -78,10 +98,23 @@
           type="number"
           name="max_distance_miles"
           min="0"
-          value="{{ profile.preferences.max_distance_miles | int if profile.preferences.max_distance_miles is not none else '' }}"
+          step="any"
+          value="{{ f.value('max_distance_miles', preferences.max_distance_miles | plain_number) }}"
         >
       </div>
     </div>
+    {{ problem(f.error if f.part == "home") }}
+    {% set lost = not known_place(preferences.home_location) %}
+    {% if lost and f.part != "home" %}
+      <p class="problem">
+        {{ preferences.home_location or "A blank home" }} isn't a town this app knows, so
+        no distance limit is applied. Use the nearest town it does know.
+      </p>
+    {% endif %}
+    <details {{ "open" if lost or f.part == "home" }}>
+      <summary>Towns it knows</summary>
+      <p class="field-help">{{ towns | map("title") | join(", ") }}</p>
+    </details>
     <p class="field-help">
       Salary and distance only exclude a listing when the source actually
       states a salary, or the listing's location is one of a small list of
@@ -92,5 +125,6 @@
       through.
     </p>
     <div class="form-actions"><button type="submit" class="primary">Save</button></div>
+  </div>
   </form>
 {% endblock %}
