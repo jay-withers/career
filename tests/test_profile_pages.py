@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
-from urllib.parse import urlsplit
 
 import pytest
 
@@ -107,8 +106,7 @@ def test_a_link_typed_without_a_scheme_works(typed: str) -> None:
     tab = _open("/profile/certifications", Profile())
     tab.press("Add certification", {"name": "C", "issuing_org": "O", "credential_url": typed})
     [link] = _external_links(tab.open("/profile/certifications").text)
-    assert urlsplit(link).scheme == "https"
-    assert (urlsplit(link).hostname or "").endswith("example.com")
+    assert link == "https://" + typed.removeprefix("//")
 
 
 UNSAFE = [
