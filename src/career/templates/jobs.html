@@ -20,8 +20,8 @@
 
   {% if moved %}
     <div class="notice" role="status">
-      <span>{{ moved.title }}{% if moved.company %} at {{ moved.company }}{% endif %} moved to <a href="/jobs?status_filter={{ moved.status }}">{{ moved.status | capitalize }}</a>.</span>
-      {% call move_form(moved, tab) %}<button type="submit" name="new_status" value="{{ moved_from }}">Undo</button>{% endcall %}
+      <span>{{ named(moved.title, moved.company) }} moved to <a href="/jobs?status_filter={{ moved.status }}">{{ moved.status | capitalize }}</a>.</span>
+      {% call move_form(moved, tab) %}<input type="hidden" name="undoing" value="{{ moved.status }}"><button type="submit" name="new_status" value="{{ moved_from }}">Undo</button>{% endcall %}
     </div>
   {% endif %}
 

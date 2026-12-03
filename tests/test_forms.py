@@ -79,12 +79,34 @@ def test_adding_and_removing_a_keyword_keeps_the_other_fields() -> None:
     assert prefs.desired_titles == ("DevOps Engineer",)
 
 
-def test_a_preferences_page_left_open_puts_nothing_back() -> None:
-    stale = _tab("/profile/preferences")
+def test_a_preferences_page_left_open_puts_nothing_back_unasked() -> None:
+    """It can't tell a box left alone from one typed back to what it said, so it
+    asks: dropping a typed value and undoing another tab's are both silent."""
+    stale = _tab("/profile/preferences").press("Save", {"min_salary": "60000"})
     _tab("/profile/preferences").press("Save", {"min_salary": "70000"})
+
     stale.press("Save", {"max_distance_miles": "25"})
+    assert stale.response.status_code == 409
+    assert "Minimum salary is now 70000" in stale.text
+    prefs = _profile().preferences
+    assert (prefs.min_salary, prefs.max_distance_miles) == (70000, None)
+    assert stale.form("Save").fields["max_distance_miles"] == "25"
+
+    # Saving again means what the boxes say.
+    stale.press("Save", {"min_salary": "70000"})
     prefs = _profile().preferences
     assert (prefs.min_salary, prefs.max_distance_miles) == (70000, 25)
+
+
+def test_a_preference_put_back_after_pressing_back_is_not_dropped() -> None:
+    _tab("/profile/preferences").press("Save", {"min_salary": "60000"})
+    restored = _tab("/profile/preferences")
+    _tab("/profile/preferences").press("Save", {"min_salary": "70000"})
+
+    restored.press("Save", {"min_salary": "60000"})
+    assert restored.response.status_code == 409
+    restored.press("Save")
+    assert _profile().preferences.min_salary == 60000
 
 
 def test_a_refused_preference_keeps_everything_typed() -> None:
@@ -125,19 +147,37 @@ def test_a_blank_home_is_refused() -> None:
     assert "Home location is needed" in tab.text
 
 
-def test_an_unknown_home_is_refused_and_one_already_stored_is_pointed_out() -> None:
+def test_an_unknown_home_is_refused_once_there_is_a_limit_to_measure() -> None:
     tab = _tab("/profile/preferences").press("Save", {"home_location": "Titchfield"})
+    assert _profile().preferences.home_location == "Titchfield"
+    assert "a town this app knows" not in tab.text
+
+    tab.press("Save", {"max_distance_miles": "25"})
     assert tab.response.status_code == 422
     assert "Titchfield isn&#39;t a town this app knows" in tab.text
-    assert tab.form("Save").fields["home_location"] == "Titchfield"
+    assert _profile().preferences.max_distance_miles is None
+
+    tab.press("Save", {"home_location": "Fareham"})
+    assert tab.press("Save", {"home_location": "Titchfield"}).response.status_code == 422
     assert _profile().preferences.home_location == "Fareham"
 
-    store.save_profile(Profile(preferences=JobPreferences(home_location="Titchfield")))
-    tab.open("/profile/preferences")
-    assert "no distance limit is applied" in tab.text
-    # It doesn't hold up anything else, but a limit it can't apply is refused.
-    tab.press("Save", {"min_salary": "70000"})
+
+def test_an_unknown_home_already_stored_with_a_limit_is_pointed_out() -> None:
+    prefs = JobPreferences(home_location="Titchfield", max_distance_miles=25)
+    store.save_profile(Profile(preferences=prefs))
+    tab = _tab("/profile/preferences")
+    assert "Titchfield isn't a town this app knows" in tab.text
+    tab.press("Save", {"min_salary": "70000"})  # it holds up nothing else
     assert _profile().preferences.min_salary == 70000
+
+
+def test_a_blank_home_already_stored_blocks_no_button() -> None:
+    store.save_profile(Profile(preferences=JobPreferences(home_location="")))
+    tab = _tab("/profile/preferences")
+    # `required` would have the browser refuse every button on the page.
+    assert "required" not in tab.text.partition('name="home_location"')[2].partition(">")[0]
+    tab.press("Add", {"e.g. Platform Engineer": "SRE"})
+    assert _profile().preferences.desired_titles == ("SRE",)
     assert tab.press("Save", {"max_distance_miles": "25"}).response.status_code == 422
 
 
@@ -338,6 +378,25 @@ def test_a_moved_job_with_no_company_reads_properly() -> None:
     assert "Platform Engineer moved to" in _tab("/jobs").press("Applied").text
 
 
+def test_an_undo_from_an_old_page_does_not_overwrite_a_newer_status() -> None:
+    store.save_jobs(JobsDocument(listings=(_listing(),)))
+    old = _tab("/jobs").press("Reviewed")
+    _tab("/jobs?status_filter=reviewed").press("Applied")
+    old.press("Undo")
+    assert old.response.status_code == 409
+    assert "moved to Applied since" in old.text
+    assert _status() == "applied"
+
+
+def test_pressing_undo_twice_is_not_an_error() -> None:
+    store.save_jobs(JobsDocument(listings=(_listing(),)))
+    first = _tab("/jobs").press("Applied")
+    again = _tab(str(first.response.url))
+    first.press("Undo")
+    assert again.press("Undo").response.status_code == 200
+    assert _status() == "new"
+
+
 def test_moving_a_job_that_has_gone_says_so() -> None:
     store.save_jobs(JobsDocument(listings=(_listing(),)))
     tab = _tab("/jobs")
@@ -430,3 +489,52 @@ def test_a_save_that_lost_its_race_twice_gives_back_what_was_typed(monkeypatch) 
     assert tab.response.status_code == 409
     assert "so this was not saved" in tab.text
     assert tab.form("Add role").fields["title"] == "Lead"
+
+
+@pytest.mark.parametrize("button", ["Save", "Yes, delete Engineer at Acme"])
+def test_a_lost_race_over_one_role_still_says_so_and_keeps_the_text(monkeypatch, button) -> None:
+    """The write that won changed the very role, so its form is gone."""
+    store.save_profile(Profile(roles=(ACME,)))
+    tab = _tab("/profile/roles")
+
+    def beaten(change) -> None:
+        store.save_profile(Profile(roles=(replace(ACME, title="Lead"),)))
+        raise store.ConflictError("profile.json")
+
+    monkeypatch.setattr(store, "update_profile", beaten)
+    tab.press(
+        button, {"description": "A long story"}, **({"company": "Acme"} if button == "Save" else {})
+    )
+    assert tab.response.status_code == 409
+    assert 'role="alert"' in tab.text
+    if button == "Save":
+        assert tab.form("Add role").fields["description"] == "A long story"
+
+
+def test_odd_stored_preferences_do_not_take_down_the_other_pages() -> None:
+    import json
+    import pathlib
+
+    from career.settings import settings
+
+    store.save_jobs(JobsDocument(listings=(_listing(salary_max=60000.0),)))
+    for name, value in (
+        ("min_salary", "65000"),
+        ("max_distance_miles", "30"),
+        ("home_location", None),
+    ):
+        stored = Profile(preferences=JobPreferences(max_distance_miles=30)).to_dict()
+        stored["preferences"][name] = value
+        pathlib.Path(settings().local_profile_path).write_text(json.dumps(stored))
+        for path in ("/", "/jobs"):
+            assert _tab(path).response.status_code == 200, (name, path)
+        # And nothing is rewritten that nobody typed.
+        _tab("/profile/skills").press("Add", {"add_extra": "Go"})
+        assert getattr(_profile().preferences, name) == value
+
+
+def test_a_null_stored_name_is_an_empty_box_not_the_word_none() -> None:
+    store.save_profile(Profile(roles=(replace(ACME, title=None),)))  # type: ignore[arg-type]
+    tab = _tab("/profile/roles")
+    assert tab.form("Save").fields["title"] == ""
+    assert "None" not in tab.text

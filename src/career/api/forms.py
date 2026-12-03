@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
@@ -64,14 +65,32 @@ Posted = Annotated[dict[str, str], Depends(posted)]
 
 def _needed(form: Mapping[str, str], name: str, label: str) -> str:
     """Text that can't be blank. `required` in the page lets spaces through."""
-    text = form.get(name, "").strip()
+    text = _text(form, name)
     if not text:
         raise InvalidInput(f"{label} is needed.")
     return text
 
 
 def _text(form: Mapping[str, str], name: str) -> str:
-    return form.get(name, "").strip()
+    return seen(form.get(name, ""))
+
+
+# Characters that draw nothing, though Unicode calls them letters or symbols.
+_FILLERS = frozenset("\u115f\u1160\u2800\u3164\uffa0")
+
+
+def seen(text: str | None) -> str:
+    """`text` trimmed, or "" when nothing in it can be seen: `strip` keeps
+    zero-width characters and the like."""
+    text = text or ""
+    visible = any(unicodedata.category(c)[0] in "LNPS" and c not in _FILLERS for c in text)
+    return text.strip() if visible else ""
+
+
+def named(*names: str | None) -> str:
+    """What to call something: "Engineer at Acme", less any part that is blank,
+    as one stored before names were checked may be. A template global."""
+    return " at ".join(name for name in map(seen, names) if name)
 
 
 # A year typed as 26 arrives as 0026.
@@ -145,8 +164,8 @@ def certification(form: Mapping[str, str]) -> Certification:
 
 
 def tags(form: Mapping[str, str], kind: str, stored: tuple[str, ...]) -> tuple[str, ...]:
-    """One tag list as the form leaves it: less the tag whose remove button was pressed,
-    plus whatever is typed in its box, whichever button was pressed.
+    """One tag list as the form leaves it: less the tag whose remove
+    button was pressed, plus whatever is typed in its box, whichever button was pressed.
 
     Entries are edited one at a time rather than as a comma-separated field, so
     one can contain a comma. See _tags.html.
@@ -171,46 +190,83 @@ PREFERENCE_TAGS = {
 }
 
 
+PREFERENCE_BOXES = {
+    "work_arrangement": "Work arrangement",
+    "min_salary": "Minimum salary",
+    "home_location": "Home location",
+    "max_distance_miles": "Maximum distance",
+}
+
+
+def boxes(preferences: JobPreferences) -> dict[str, str]:
+    """What the preferences page's boxes say, by name."""
+    stored = preferences.usable()
+    values = {name: getattr(stored, name) for name in PREFERENCE_BOXES}
+    return {
+        # As it would be typed: 65000, not 65000.0.
+        name: f"{value:.15g}" if isinstance(value, float) else value or ""
+        for name, value in values.items()
+    }
+
+
 def preferences(form: Mapping[str, str], stored: JobPreferences) -> JobPreferences:
     """`stored`, with what was typed on the preferences page.
 
     The page is one form, so that no button can drop what was typed beside
     another. That would let a page left open put back everything another tab
-    had changed, so it carries the values it was opened with (`was_<name>`),
-    and only what differs from them counts as typed.
+    had changed, so it carries the values it was opened with (`was_<name>`). A
+    box that still says one of those, when something else is stored by now, was
+    either left alone or typed back to it (a page restored by the Back button
+    does that), and there is no telling which. So that is refused, and the page
+    given back with today's values as the ones it was opened with
+    (`part="changed"`): saving again then means what the boxes say.
     """
-
-    def typed(name: str) -> str | None:
-        value = form.get(name)
-        return None if value == form.get(f"was_{name}") else value
+    now = boxes(stored)
+    typed = {name: form[name] for name in now if name in form and form[name] != now[name]}
+    changed = [
+        f"{PREFERENCE_BOXES[name]} is now {now[name] or 'blank'}"
+        for name, value in typed.items()
+        if value == form.get(f"was_{name}")
+    ]
+    if changed:
+        raise InvalidInput(
+            f"Changed since this page was opened: {', '.join(changed)}. Nothing was saved. "
+            "Check that the boxes say what you want, then save again.",
+            status.HTTP_409_CONFLICT,
+            part="changed",
+        )
 
     changes: dict[str, Any] = {
         name: tags(form, kind, getattr(stored, name)) for kind, name in PREFERENCE_TAGS.items()
     }
-    if (arrangement := typed("work_arrangement")) is not None:
+    if (arrangement := typed.get("work_arrangement")) is not None:
         if arrangement not in WORK_ARRANGEMENTS:
             raise InvalidInput("Pick a work arrangement from the list.")
         changes["work_arrangement"] = arrangement
-    if (salary := typed("min_salary")) is not None:
+    if (salary := typed.get("min_salary")) is not None:
         changes["min_salary"] = _number(salary, "Minimum salary")
-    if (distance := typed("max_distance_miles")) is not None:
+    if (distance := typed.get("max_distance_miles")) is not None:
         changes["max_distance_miles"] = _number(distance, "Maximum distance")
-    if typed("home_location") is not None:
+    if "home_location" in typed:
         changes["home_location"] = _needed(form, "home_location", "Home location")
 
     updated = replace(stored, **changes)
-    # An unknown home would quietly switch the distance limit off. One already
-    # stored only matters here when a limit is being set: the page points it
-    # out, and it shouldn't hold up every other change.
-    if (
-        "home_location" in changes or changes.get("max_distance_miles") is not None
-    ) and find_known_place(updated.home_location) is None:
+    # An unknown home would quietly weaken the distance limit, the only thing it
+    # is for. One already stored is pointed out on the page instead of holding
+    # up every other change.
+    if typed.keys() & {"home_location", "max_distance_miles"} and unmeasurable(updated):
         raise InvalidInput(
-            f"{updated.home_location} isn't a town this app knows, so it can't measure "
-            "distances from it. Use the nearest town it does know.",
+            f"{updated.home_location or 'A blank home'} isn't a town this app knows, "
+            "so it can't measure distances from it. Use the nearest town it does know.",
             part="home",
         )
     return updated
+
+
+def unmeasurable(preferences: JobPreferences) -> bool:
+    """Whether there is a distance limit but no known town to measure it from."""
+    stored = preferences.usable()
+    return stored.max_distance_miles is not None and find_known_place(stored.home_location) is None
 
 
 # --- which entry a form is for ------------------------------------------------------
@@ -274,4 +330,7 @@ class Refusal:
 def form_at(request: Request, action: str) -> FormState:
     """The state of the form posting to `action`. A template global."""
     refusal: Refusal | None = getattr(request.state, "refusal", None)
-    return refusal.state if refusal and refusal.action == action else FormState()
+    if refusal is None or refusal.action != action:
+        return FormState()
+    request.state.refusal_shown = True
+    return refusal.state

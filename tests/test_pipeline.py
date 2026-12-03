@@ -97,6 +97,24 @@ def test_preferences_saved_while_a_run_is_fetching_still_count(
     assert result.listings[0].match_reasons == (f"excluded: you asked to skip {listing.company}",)
 
 
+def test_guidance_uses_the_same_profile_as_the_insights(
+    monkeypatch: pytest.MonkeyPatch, no_fetch: list[int]
+) -> None:
+    newer = Profile(extra_skills=("Rust",))
+
+    def fetch(_preferences: JobPreferences) -> list[JobListing]:
+        store.save_profile(newer)
+        return []
+
+    asked: list[Profile] = []
+    monkeypatch.setattr(pipeline, "_fetch_all", fetch)
+    monkeypatch.setattr(pipeline, "generate_guidance", lambda profile, _i: asked.append(profile))
+
+    pipeline.run_pipeline()
+
+    assert asked == [newer]
+
+
 def test_run_pipeline_refuses_guidance_without_insights(
     monkeypatch: pytest.MonkeyPatch, no_fetch: list[int]
 ) -> None:

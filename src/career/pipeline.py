@@ -218,9 +218,12 @@ def run_pipeline(*, with_guidance: bool = True) -> JobsDocument:
     the scheduled job and the Insights page's refresh still generate it.
     """
     profile, _ = store.load_profile()
-    fetched = _fill_descriptions(_fetch_all(profile.preferences), store.load_jobs()[0].listings)
+    fetched = _fill_descriptions(
+        _fetch_all(profile.preferences.usable()), store.load_jobs()[0].listings
+    )
 
     def merge(current: JobsDocument) -> JobsDocument:
+        nonlocal profile
         # Upsert on (source, external_id): a listing seen before keeps its
         # status (new/reviewed/dismissed/applied) rather than reverting to
         # "new" every day it's still posted, and keeps when it was first
@@ -237,7 +240,7 @@ def run_pipeline(*, with_guidance: bool = True) -> JobsDocument:
 
         # Read again: fetching takes a while, and preferences saved meanwhile
         # have already re-scored the list (`rescore`), which scoring against the
-        # ones this run started with would undo.
+        # ones this run started with would undo. The guidance below uses it too.
         profile, _ = store.load_profile()
         kept = _collapse_reposts(_prune(by_key.values(), set(_configured_sources()), fetched))
         scored = score_all(tuple(kept), profile)

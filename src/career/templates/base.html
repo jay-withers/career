@@ -51,6 +51,24 @@
       var progress = document.getElementById('refresh-progress');
       if (progress) progress.hidden = false;
     });
+
+    // Saving one form, or following a link, drops what was typed in the others,
+    // so ask first. `data-unsaved` is a refused form given back: what's in it
+    // was never saved, though it is what the page arrived with.
+    var saving = null;
+    document.addEventListener('submit', function (event) { saving = event.target; });
+    window.addEventListener('beforeunload', function (event) {
+      var unsaved = Array.from(document.forms).some(function (form) {
+        return form !== saving && ('unsaved' in form.dataset || Array.from(form.elements).some(
+          function (box) {
+            if (box.options) return Array.from(box.options).some(
+              function (option) { return option.selected !== option.defaultSelected; });
+            return /^(INPUT|TEXTAREA)$/.test(box.tagName) && box.value !== box.defaultValue;
+          }));
+      });
+      saving = null;  // staying on the page cancels the save
+      if (unsaved) event.preventDefault();
+    });
   </script>
 </body>
 </html>

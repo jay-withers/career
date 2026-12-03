@@ -238,7 +238,8 @@ p { margin: 0.5rem 0; }
 .job { flex-wrap: wrap; }
 .job-moves { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .job > .job-moves { width: 100%; }
-.job-excluded { opacity: 0.6; }
+/* Not the buttons, which would look disabled. */
+.job-excluded > :not(.job-moves) { opacity: 0.6; }
 .job-excluded .job-reasons { color: var(--bad); }
 
 .score {

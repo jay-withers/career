@@ -23,7 +23,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.templating import Jinja2Templates
 
 from .. import store
-from ..distance import UK_PLACES, find_known_place
+from ..distance import UK_PLACES
 from ..integrity import LISTING_STATUSES
 from ..matching import breakdown, is_excluded
 from ..matching import work_arrangement as listing_work_arrangement
@@ -62,15 +62,9 @@ templates.env.filters["utc_time"] = utc_time
 templates.env.globals["score_breakdown"] = breakdown
 
 templates.env.globals["form_at"] = forms.form_at
-templates.env.globals["known_place"] = find_known_place
-
-
-def plain_number(value: float | None) -> str:
-    """A stored number as it would be typed: 65000, not 65000.0."""
-    return "" if value is None else f"{value:.15g}"
-
-
-templates.env.filters["plain_number"] = plain_number
+templates.env.globals["named"] = forms.named
+# A null stored by hand is a blank, not the word "None" in a box to be saved.
+templates.env.finalize = lambda value: "" if value is None else value
 
 public = APIRouter()
 router = APIRouter()
@@ -252,7 +246,12 @@ def preferences_page(request: Request) -> Any:
     return _profile_page(
         request,
         "profile_preferences.html",
-        {"preferences": profile.preferences, "towns": sorted(UK_PLACES)},
+        {
+            "preferences": profile.preferences,
+            "boxes": forms.boxes(profile.preferences),
+            "unmeasurable": forms.unmeasurable(profile.preferences),
+            "towns": sorted(UK_PLACES),
+        },
     )
 
 
@@ -314,7 +313,7 @@ def update_preferences(posted: Posted) -> Any:
     )
 
 
-def _edit_lost(what: str, form: str) -> InvalidInput:
+def _edit_lost(what: str, form: str | None) -> InvalidInput:
     """An edit to an entry that isn't as the page showed it. Given back on the
     form that adds one: on the changed entry's own, saving would overwrite it."""
     return InvalidInput(
@@ -474,6 +473,13 @@ def update_job_status(posted: Posted) -> Any:
         if listing is None:
             raise InvalidInput("That job is no longer in the list.", status.HTTP_409_CONFLICT)
         previous = listing.status
+        # An Undo says what it undoes. Pressed twice, it has already been done.
+        undoing = posted.get("undoing")
+        if undoing is not None and previous not in (undoing, new_status):
+            raise InvalidInput(
+                f"That job was moved to {previous.capitalize()} since, so nothing was undone.",
+                status.HTTP_409_CONFLICT,
+            )
         return jobs.with_listing_status(key, new_status)
 
     store.update_jobs(change)
@@ -590,6 +596,13 @@ def refused_page(
         response = jobs_page(request, tab["status_filter"], "show_excluded" in tab)
     elif (page := _FORM_PAGES.get(back)) is not None:
         response = page(request)
+        if not getattr(request.state, "refusal_shown", False):
+            # Another write changed or deleted the entry, and its form with it.
+            what = "role" if back == "/profile/roles" else "certification"
+            lost = _delete_lost(what) if form.endswith("/delete") else _edit_lost(what, back)
+            state = forms.FormState(str(lost), "", posted)
+            request.state.refusal = forms.Refusal(lost.form or "", state)
+            response = page(request)
     else:
         return message_page(request, message, status_code)
     response.status_code = status_code

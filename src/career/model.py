@@ -18,6 +18,7 @@ no lasting loss.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime
 from typing import Any
@@ -106,6 +107,14 @@ class Certification:
 WORK_ARRANGEMENTS = ("any", "hybrid", "remote")
 
 
+def _limit(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) and number >= 0 else None
+
+
 @dataclass(frozen=True)
 class JobPreferences:
     """What to look for beyond the profile itself.
@@ -137,6 +146,19 @@ class JobPreferences:
     min_salary: float | None = None
     home_location: str = "Fareham"
     max_distance_miles: float | None = None
+
+    def usable(self) -> JobPreferences:
+        """These with a hand-edited oddity read as what it must mean, or as
+        unset: a salary stored as text, a null home. For reading only. Loading
+        keeps what is stored, so nothing changes it but someone retyping it."""
+        known = self.work_arrangement in WORK_ARRANGEMENTS
+        return replace(
+            self,
+            work_arrangement=self.work_arrangement if known else "any",
+            min_salary=_limit(self.min_salary),
+            home_location=self.home_location or "",
+            max_distance_miles=_limit(self.max_distance_miles),
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {

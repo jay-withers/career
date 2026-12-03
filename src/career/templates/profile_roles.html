@@ -30,7 +30,7 @@
       {% set f = form_at(request, action) %}
       <details{{ " open" if f.error }}>
         <summary>Edit</summary>
-        <form method="post" action="{{ action }}">
+        <form method="post" action="{{ action }}" {{ "data-unsaved" if f.error }}>
           {{ problem(f.error) }}
           <div class="row">
             <div><label>Company</label><input name="company" value="{{ f.value('company', role.company) }}" required></div>
@@ -46,7 +46,7 @@
           <div class="form-actions"><button type="submit" class="primary">Save</button></div>
         </form>
       </details>
-      {{ delete_step(action ~ "/delete", (role.title ~ " at " ~ role.company) if role.title.strip() else "this role", form_at(request, action ~ "/delete").error, "Its skills are deleted with it." if role.skills else "") }}
+      {{ delete_step(action ~ "/delete", named(role.title, role.company) or "this role", form_at(request, action ~ "/delete").error, "Its skills are deleted with it." if role.skills else "") }}
     </div>
   {% else %}
     <div class="empty">No roles recorded yet.</div>
@@ -55,7 +55,7 @@
   {% set f = form_at(request, "/profile/roles") %}
   <details class="add"{{ " open" if f.error }}>
     <summary>Add a role</summary>
-    <form method="post" action="/profile/roles">
+    <form method="post" action="/profile/roles" {{ "data-unsaved" if f.error }}>
       {{ problem(f.error) }}
       <div class="row">
         <div><label>Company</label><input name="company" value="{{ f.value('company') }}" required></div>
