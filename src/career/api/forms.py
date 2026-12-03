@@ -15,7 +15,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import re
 import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -25,6 +24,7 @@ from typing import Annotated, Any
 from fastapi import Depends, Request, status
 
 from ..distance import find_known_place
+from ..links import web_link
 from ..model import WORK_ARRANGEMENTS, Certification, JobPreferences, Role
 
 
@@ -94,20 +94,6 @@ def named(*names: object) -> str:
     return " at ".join(name for name in map(seen, names) if name)
 
 
-# A site typed without its https://: a dotted name, then a port or path if any.
-_SITE = re.compile(r"[^\s/?#:@\\.]+(\.[^\s/?#:@\\.]+)+(:\d+)?([/?#]|$)")
-
-
-def web_link(stored: object) -> str:
-    """Where a stored link goes, or "" if that isn't a website. Never any other
-    scheme: `javascript:` would run in the app's own page. A template filter."""
-    link = seen(stored)
-    if re.match(r"https?://[^\s/]", link, re.IGNORECASE):
-        return link
-    site = link.removeprefix("//")
-    return f"https://{site}" if _SITE.match(site) else ""
-
-
 # A year typed as 26 arrives as 0026.
 FIRST_YEAR = 1900
 LAST_YEAR = 2100
@@ -163,13 +149,16 @@ def role(form: Mapping[str, str]) -> Role:
     )
 
 
-def certification(form: Mapping[str, str]) -> Certification:
+def certification(form: Mapping[str, str], stored: Sequence[Certification] = ()) -> Certification:
+    """`stored` is what is being edited: a credential URL already in it is let
+    through, so that one stored before it was checked holds up no other change."""
     name = _needed(form, "name", "Name")
     issued, expires = _date(form, "issued", "Issued"), _date(form, "expires", "Expires")
     if issued is not None and expires is not None and expires < issued:
         raise InvalidInput("A certification can't expire before it was issued.")
     credential_url = _text(form, "credential_url")
-    if credential_url and not web_link(credential_url):
+    kept = {seen(cert.credential_url) for cert in stored}
+    if credential_url and credential_url not in kept and not web_link(credential_url):
         raise InvalidInput("Credential URL isn't a web address.")
     return Certification(
         name=name,

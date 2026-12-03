@@ -7,7 +7,8 @@
   {% set score = listing.match_score %}
   <article class="card job {{ 'job-excluded' if excluded }}">
     <div class="job-main">
-      <a class="job-title" href="{{ listing.url }}" target="_blank" rel="noopener">{{ listing.title }}</a>
+      {% set link = listing.url | web_link %}
+      {% if link %}<a class="job-title" href="{{ link }}" target="_blank" rel="noopener">{{ listing.title }}</a>{% else %}<span class="job-title">{{ listing.title }}</span>{% endif %}
       <div class="job-company">{{ listing.company }}</div>
       <div class="chips">
         {% if listing.location %}<span class="chip">{{ listing.location }}</span>{% endif %}

@@ -25,6 +25,7 @@ from fastapi.templating import Jinja2Templates
 from .. import store
 from ..distance import UK_PLACES
 from ..integrity import LISTING_STATUSES
+from ..links import web_link
 from ..matching import breakdown, is_excluded
 from ..matching import work_arrangement as listing_work_arrangement
 from ..model import JobsDocument, Profile
@@ -58,7 +59,7 @@ def utc_time(moment: datetime, fmt: str = "%-d %b %Y, %H:%M") -> str:
 
 templates.env.filters["utc_time"] = utc_time
 templates.env.filters["days_left"] = lambda day: (day - date.today()).days
-templates.env.filters["web_link"] = forms.web_link
+templates.env.filters["web_link"] = web_link
 # Computed per card at render time, against the profile as it is now — see
 # _job.html, which flags a card whose stored score has since gone stale.
 templates.env.globals["score_breakdown"] = breakdown
@@ -385,10 +386,11 @@ def update_certification(mark: str, posted: Posted) -> Any:
         index = forms.position(p.certifications, mark)
         if index is None:
             with suppress(InvalidInput):  # as for a role
-                if forms.certification(posted) in p.certifications:
+                if forms.certification(posted, p.certifications) in p.certifications:
                     return p
             raise _edit_lost("certification", "/profile/certifications")
-        return p.with_certification_at(index, forms.certification(posted))
+        cert = forms.certification(posted, p.certifications[index : index + 1])
+        return p.with_certification_at(index, cert)
 
     store.update_profile(change)
     return _done("/profile/certifications")

@@ -12,6 +12,7 @@ import pytest
 
 from career import settings as settings_module
 from career import store
+from career.digest import build_digest
 from career.model import Certification, JobPreferences, JobsDocument, Profile, Role
 
 from .browser import Browser
@@ -223,6 +224,11 @@ def test_a_certification_says_whether_it_has_expired(days: int, says: str) -> No
         ("mailto:me@example.com", None),
         ("/jobs", None),
         ("see my email", None),
+        ("https://see my email", None),
+        ("https://[", None),
+        ("https://", None),
+        ("https://me@example.com", None),
+        ("http://localhost:8000/b", "http://localhost:8000/b"),
         ("", None),
         (None, None),
     ],
@@ -246,3 +252,36 @@ def test_a_credential_link_that_is_not_a_web_address_is_refused_when_typed() -> 
     page.press("Add certification", {"credential_url": "credly.com/b/1"})
     [cert] = store.load_profile()[0].certifications
     assert cert.credential_url == "credly.com/b/1"
+
+
+def test_a_stored_credential_link_that_is_not_a_web_address_holds_up_no_other_edit() -> None:
+    odd = replace(CERT, credential_url="javascript:alert(1)")
+    store.save_profile(Profile(certifications=(odd,)))
+    page, again = _tab("/profile/certifications"), _tab("/profile/certifications")
+    edited = replace(odd, issuing_org="Linux Foundation")
+
+    for tab in (page, again):  # pressed twice
+        tab.press("Save", {"issuing_org": "Linux Foundation"})
+        assert tab.response.status_code == 200
+        assert store.load_profile()[0].certifications == (edited,)
+
+    page.press("Save", {"credential_url": "javascript:alert(2)"})
+    assert page.response.status_code == 422
+    assert store.load_profile()[0].certifications == (edited,)
+
+
+@pytest.mark.parametrize(
+    ("url", "links"),
+    [("https://jobs.example.com/1", 1), ("javascript:alert(1)", 0), ("", 0)],
+)
+def test_a_job_links_only_to_a_website_on_its_card_and_in_the_email(url: str, links: int) -> None:
+    listing = _listing(url=url, match_score=80.0)
+    store.save_jobs(JobsDocument(listings=(listing,)))
+    email = build_digest(Profile(), store.load_jobs()[0], listing.fetched_at)
+
+    for page in (_tab("/jobs").text, _tab("/").text, email.html):
+        assert len(re.findall(r"<a [^>]*>Platform Engineer</a>", page)) == links
+        assert "Platform Engineer" in page
+        assert "javascript:" not in page
+    assert email.text.count("https://jobs.example.com/1") == links
+    assert "javascript:" not in email.text
