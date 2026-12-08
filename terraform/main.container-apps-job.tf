@@ -9,18 +9,12 @@
 # regardless of whether anything else is up" — same shape as repo-agent's
 # weekly scan and gym-log's weekly insight/daily Garmin-sync jobs.
 #
-# A second naming module instance, unlike the app: a job's name must carry
-# its workload to match the platform's job-failure alert convention
-# (caj-<project>-<env>-<workload>, per repo-agent's naming_scan).
-module "naming_pipeline" {
-  # checkov:skip=CKV_TF_1: Terraform Registry module pinned by semver, as above.
-  source  = "Azure/naming/azurerm"
-  version = "~> 0.4"
-  suffix  = [var.project_name, var.environment, "pipeline"]
-}
+# Unlike the app's, a job's name carries its workload, to match the platform's
+# job-failure alert convention (caj-<project>-<env>-<workload>; see
+# locals.naming.tf).
 
 resource "azurerm_container_app_job" "pipeline" {
-  name                         = module.naming_pipeline.container_app_job.name
+  name                         = local.names.pipeline_job
   resource_group_name          = data.azurerm_resource_group.this.name
   container_app_environment_id = data.azurerm_container_app_environment.platform.id
 

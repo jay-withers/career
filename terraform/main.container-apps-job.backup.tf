@@ -1,12 +1,3 @@
-# Its own naming instance, for the job-failure alert convention
-# (caj-<project>-<env>-<workload>). `caj-career-dev-backup` is 21 characters.
-module "naming_backup" {
-  # checkov:skip=CKV_TF_1: Terraform Registry module pinned by semver, as above.
-  source  = "Azure/naming/azurerm"
-  version = "~> 0.4"
-  suffix  = [var.project_name, var.environment, "backup"]
-}
-
 # The nightly off-Azure backup (`career backup`, src/career/backup.py): an
 # age-encrypted copy of the profile in the cloudflare repo's R2 bucket,
 # downloaded again and decrypted with the drill key on every run to prove it
@@ -19,7 +10,7 @@ module "naming_backup" {
 # job under the platform's job-failure alert and observability's heartbeat
 # check (both learn jobs by name) with nothing added there.
 resource "azurerm_container_app_job" "backup" {
-  name                         = module.naming_backup.container_app_job.name
+  name                         = local.names.backup_job
   container_app_environment_id = data.azurerm_container_app_environment.platform.id
   resource_group_name          = data.azurerm_resource_group.this.name
 
