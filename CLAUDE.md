@@ -257,9 +257,8 @@ template this repo was generated from is built for a multi-environment
 module even though this repo deploys only `dev`) are inherited from
 `template-repo-terraform-root`, documented in that template's own
 `CLAUDE.md`. On top of that, this repo adds the Python/container baseline
-`jay-withers/health` established: `hadolint` (via `scripts/hadolint.sh`,
-resolving `DOCKER_HOST` first rather than the upstream `hadolint-docker`
-hook, which fails whenever it's unset) and `ruff-check`/`ruff-format` (rule
+`jay-withers/health` established: `hadolint` (the binary pinned in
+`mise.toml`, so linting needs no Docker daemon) and `ruff-check`/`ruff-format` (rule
 selection lives in `pyproject.toml`).
 
 ## CI
