@@ -4,14 +4,7 @@
 #
 # Everything this project owns is in its own resource group with its own Key
 # Vault, identity and storage, so the profile and the job-board keys are
-# readable by nothing else on the platform.
-module "naming" {
-  # checkov:skip=CKV_TF_1: Terraform Registry module pinned by semver
-  # (version below), not a git source — there's no commit hash to pin.
-  source  = "Azure/naming/azurerm"
-  version = "~> 0.4"
-  suffix  = [var.project_name, var.environment]
-}
+# readable by nothing else on the platform. Every name is in locals.naming.tf.
 
 # The resource group is github-repos' (`create_resource_groups`), which
 # imported the one this config's first apply made, and grants the pipeline

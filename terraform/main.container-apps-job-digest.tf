@@ -7,17 +7,8 @@
 # email through Resend (see src/career/digest.py), so it's quick and touches
 # nothing but the jobs/profile blobs and Key Vault.
 
-# Its own naming instance, for the same job-failure alert convention as the
-# pipeline's (caj-<project>-<env>-<workload>).
-module "naming_digest" {
-  # checkov:skip=CKV_TF_1: Terraform Registry module pinned by semver, as above.
-  source  = "Azure/naming/azurerm"
-  version = "~> 0.4"
-  suffix  = [var.project_name, var.environment, "digest"]
-}
-
 resource "azurerm_container_app_job" "digest" {
-  name                         = module.naming_digest.container_app_job.name
+  name                         = local.names.digest_job
   resource_group_name          = data.azurerm_resource_group.this.name
   container_app_environment_id = data.azurerm_container_app_environment.platform.id
 

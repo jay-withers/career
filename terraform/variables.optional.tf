@@ -1,5 +1,5 @@
 variable "project_name" {
-  description = "Short name for this project, used by the naming module for every resource."
+  description = "Short name for this project, in every resource name (locals.naming.tf)."
   type        = string
   default     = "career"
 

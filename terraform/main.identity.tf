@@ -7,7 +7,7 @@
 # cached job listings. A platform-wide identity would make all of that
 # reachable from any future tenant's image.
 resource "azurerm_user_assigned_identity" "this" {
-  name                = module.naming.user_assigned_identity.name
+  name                = local.names.user_assigned_identity
   resource_group_name = data.azurerm_resource_group.this.name
   location            = data.azurerm_resource_group.this.location
   tags                = local.tags
