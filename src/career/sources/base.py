@@ -1,10 +1,4 @@
-"""The shape every job-board adapter returns.
-
-Deliberately not an ABC/Protocol with a `fetch` method to implement against:
-each adapter is a plain module-level `fetch(client, preferences) -> list[JobListing]`
-function (see `sources/__init__.py`'s registry), which is enough structure
-for a few small adapters and needs no class hierarchy to add another.
-"""
+"""The shape every job-board adapter returns."""
 
 from __future__ import annotations
 
@@ -28,13 +22,7 @@ def listing(
     salary_min: float | None = None,
     salary_max: float | None = None,
 ) -> JobListing:
-    """Build a `JobListing` with `fetched_at` stamped now, in UTC.
-
-    Every adapter builds its listings through this rather than constructing
-    `JobListing` directly, so `fetched_at` and the default match/status
-    fields stay consistent across sources. `salary_min`/`salary_max` default
-    to None (not stated) — no source's API guarantees a figure.
-    """
+    """Build a `JobListing` with `fetched_at` stamped now, in UTC; salary defaults to not stated."""
     return JobListing(
         source=source,
         external_id=external_id,

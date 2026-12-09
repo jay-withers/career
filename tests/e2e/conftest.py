@@ -1,13 +1,7 @@
 """Browser tests: the real app under uvicorn, driven by Chromium.
 
-The rest of the suite tests routes through TestClient. These catch what only a
-browser sees: a script the CSP blocks for a missing nonce, a template that
-renders but throws in the page, the Secure session cookie not coming back.
-
-One server for the session, on a free port, against a seeded local profile and job list in a
-temp dir (never the blob: STATE_CONTAINER_URL and KEY_VAULT_URI are removed).
-Skipped locally without Chromium (`make e2e` installs it); CI installs it and
-fails rather than skips.
+They catch what only a browser sees, such as a CSP-blocked script. Skipped
+locally without Chromium (`make e2e` installs it); CI fails rather than skips.
 """
 
 from __future__ import annotations
@@ -32,20 +26,15 @@ def browser_type(browser_type: BrowserType) -> BrowserType:
 
 @pytest.fixture(scope="session")
 def base_url(browser_type: BrowserType, tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
-    """pytest-playwright's base URL: career serving a freshly seeded profile and jobs.
-
-    Takes `browser_type` so a missing Chromium skips before anything starts.
-    """
+    """pytest-playwright's base URL: career serving a freshly seeded profile and jobs."""
     data = tmp_path_factory.mktemp("e2e")
     env: dict[str, str | None] = {
         "APP_PASSCODE": PASSCODE,
         "REQUIRE_PASSCODE": "true",
         "LOCAL_PROFILE_PATH": str(data / "profile.json"),
         "LOCAL_JOBS_PATH": str(data / "jobs.json"),
-        # The session server starts before the per-test `fake_secrets` clears
-        # these, so it sets them itself: any one set would reach Azure. Empty
-        # rather than removed, because Settings would then read a developer's
-        # `.env` instead, and a variable that is set wins over `.env`.
+        # Set here: the server starts before `fake_secrets`. Empty, not removed,
+        # or Settings would read a developer's `.env`.
         "PROFILE_CONTAINER_URL": "",
         "JOBS_CONTAINER_URL": "",
         # The job sources and the model: nothing a page view should reach.

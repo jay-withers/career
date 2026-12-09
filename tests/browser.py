@@ -1,9 +1,4 @@
-"""A browser without JavaScript, for testing what a form really posts.
-
-`press` sends only the fields of the form its button is in, as a browser does,
-so a value typed in another form on the page is lost here too. `tests/e2e/`
-drives the real thing; this is fast enough to cover every refusal.
-"""
+"""A browser without JavaScript: `press` sends only its own form's fields, as a browser does."""
 
 from __future__ import annotations
 

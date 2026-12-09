@@ -1,23 +1,8 @@
-"""Career advancement guidance: the one place in this app an LLM call earns
-its cost.
+"""Career advancement guidance: the one LLM call, once per pipeline run.
 
-Everything else in the pipeline (matching.py, insights.py) is deterministic
-because it runs over every listing and a wrong or slow answer just means a
-worse sort order. This is different: synthesizing "given this profile and
-this market, what's missing and what's next" is a reasoning task over a
-handful of aggregated numbers, run once a day, where a token-overlap rule
-has nothing useful to say. Same deterministic-engine-plus-LLM-judgment split
-this account already uses in jay-withers/market-agent.
-
-DeepSeek, not a bigger model — same choice jay-withers/gym-log makes for its
-own weekly insight (see that repo's src/gymlog/insights.py), and for the
-same reason: this is a once-a-day summary over a handful of numbers, not a
-task that needs a frontier model. Its API is OpenAI-compatible, so a plain
-`urllib.request` call is enough, same as gym-log's `_complete` — no extra
-HTTP client dependency for one call a day.
-
-Runs once per pipeline invocation and caches its output in the jobs document
-(see model.AdvancementGuidance) — never called per page view.
+Synthesising "what's missing and what's next" from a handful of aggregated
+numbers is a reasoning task a deterministic rule can't do. Cached in the jobs
+document, never called per page view.
 """
 
 from __future__ import annotations
@@ -92,21 +77,14 @@ def _complete(prompt: str, api_key: str) -> str:
             "Authorization": f"Bearer {api_key}",
         },
     )
-    # S310: fixed https:// URL, not caller-supplied, so no file:// or custom scheme can reach
-    # urlopen.
+    # S310: a fixed https:// URL, not caller-supplied.
     with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310
         payload = json.loads(response.read().decode("utf-8"))
     return str(payload["choices"][0]["message"]["content"]).strip()
 
 
 def generate_guidance(profile: Profile, insights: MarketInsights) -> AdvancementGuidance | None:
-    """Return fresh guidance, or None if no DeepSeek API key is configured.
-
-    Absence is not a failure: the pipeline's other outputs (matched
-    listings, market insights) are still useful without this, so a missing
-    key skips this step rather than failing the whole run — same pattern as
-    the optional job-board keys in sources/.
-    """
+    """Fresh guidance, or None without a DeepSeek API key, which skips the step."""
     api_key = optional_secret("DEEPSEEK-API-KEY")
     if not api_key:
         logger.info("DEEPSEEK-API-KEY not configured; skipping advancement guidance")

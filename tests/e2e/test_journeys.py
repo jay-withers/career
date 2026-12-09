@@ -12,10 +12,8 @@ from playwright.sync_api import Dialog, Page, expect
 
 from .conftest import PASSCODE
 
-# Every screen in the nav, with the seeded profile and jobs behind it. A page
-# that renders but trips the CSP, or throws in its script, fails the autouse
-# console check. The refresh buttons on /jobs and /insights call out to job
-# boards and the model, so no journey presses them.
+# Every screen in the nav; the autouse console check catches CSP and script
+# errors. No journey presses a refresh button, which would call out.
 PAGES = [
     "/",
     "/profile",
@@ -38,8 +36,7 @@ def test_the_wrong_passcode_is_refused_and_the_right_one_lets_you_in(
 ) -> None:
     page.goto("/login")
     page.fill('input[name="passcode"]', "not-it")
-    # The refusal is a 401, which Chromium logs as a failed resource load.
-    # Waited for, so it lands before the clear below rather than after it.
+    # The 401 logs as a failed resource load, asynchronously, so it is waited for.
     with page.expect_console_message(lambda message: "401" in message.text):
         page.click('form[action="/login"] [type="submit"]')
     assert urlparse(page.url).path == "/login"

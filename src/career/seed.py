@@ -1,13 +1,4 @@
-"""Synthetic profile and job-listing data, for local development only.
-
-Not used by the deployed app or the daily pipeline — only `career seed` (see
-cli.py) writes it, and only against the local-file fallback in store.py,
-refusing to run at all if a blob container is configured. Its purpose is
-that a fresh checkout's `make run` otherwise shows an empty profile and an
-empty job queue, which is a poor way to look at the review queue, insights
-or advancement pages. Every value below is invented for a fictional Senior
-Platform Engineer career; none of it is the account owner's real history.
-"""
+"""Invented profile and job data for `career seed`, which only writes local files."""
 
 from __future__ import annotations
 
@@ -28,7 +19,7 @@ from .model import (
 
 def synthetic_profile() -> Profile:
     """A fictional platform-engineering career, current role Senior Platform Engineer."""
-    # Oldest first, as they would have been added. The pages sort them by date.
+    # Oldest first, as they would have been added.
     roles = (
         Role(
             company="Aldergate Software",
@@ -195,14 +186,7 @@ _SYNTHETIC_LISTINGS = (
 
 
 def synthetic_jobs(profile: Profile) -> JobsDocument:
-    """A job cache scored against `profile`, with insights and guidance filled in.
-
-    Scoring and insights reuse the real `matching`/`insights` modules rather
-    than hand-computing scores, so the seeded data stays consistent with
-    whatever those modules do today. Only `guidance` is hand-written: it
-    stands in for the one LLM call in the app (advancement.py), which needs
-    a DeepSeek API key this local seed has no business requiring.
-    """
+    """A job cache scored by the real modules; only the LLM guidance is hand-written."""
     now = datetime.now(UTC)
     listings = tuple(
         JobListing(

@@ -9,8 +9,7 @@ _SITE = re.compile(r"(https?://)?(\w[\w-]*(?:\.\w[\w-]*)*)\.?(:\d+)?([/?#]|$)", 
 
 
 def web_link(stored: object) -> str:
-    """Where a link goes, or "" if that isn't a website. Never any other scheme:
-    `javascript:` would run in the app's own page. A template filter."""
+    """Where a link goes, or "" if that isn't a website, so `javascript:` never reaches a page."""
     link = str(stored or "").strip().removeprefix("//")
     site = _SITE.match(link)
     if site is None:

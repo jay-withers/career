@@ -1,26 +1,14 @@
-# The nightly off-Azure backup (`career backup`, src/career/backup.py): an
-# age-encrypted copy of the profile in the cloudflare repo's R2 bucket,
-# downloaded again and decrypted with the drill key on every run to prove it
-# restores. Adapted from finances' main.container-apps-job.backup.tf. Only the
-# profile: the job cache is rebuilt by every pipeline run (see backup.py).
-#
-# A job inside this app rather than a GitHub workflow because this identity
-# already reads the profile: a workflow would need a new grant on it for the
-# pipeline identity. Running here also puts the
-# job under the platform's job-failure alert and observability's heartbeat
-# check (both learn jobs by name) with nothing added there.
+# A job here rather than a workflow: this identity already reads the profile.
 resource "azurerm_container_app_job" "backup" {
   name                         = local.names.backup_job
   container_app_environment_id = data.azurerm_container_app_environment.platform.id
   resource_group_name          = data.azurerm_resource_group.this.name
 
-  # See main.container-apps-job.tf: a job must state its own region.
+  # A job must state its own region.
   location              = data.azurerm_container_app_environment.platform.location
   workload_profile_name = "Consumption"
 
-  # One small profile, two uploads and two downloads. Five minutes is mostly
-  # the cold start; the retry covers a transient R2 or Key Vault error, and a
-  # second copy under a new timestamped key is harmless.
+  # Mostly cold start; a retry writes a second copy under its own dated key.
   replica_timeout_in_seconds = 300
   replica_retry_limit        = 1
 
@@ -30,8 +18,7 @@ resource "azurerm_container_app_job" "backup" {
   }
 
   schedule_trigger_config {
-    # 03:00 UTC: after the day's edits, and after gym-log's (02:30) and
-    # finances' (02:45) so the three don't cold-start together.
+    # 03:00 UTC, so the apps' backups don't cold-start together.
     cron_expression          = "0 3 * * *"
     parallelism              = 1
     replica_completion_count = 1
@@ -44,7 +31,6 @@ resource "azurerm_container_app_job" "backup" {
       cpu    = local.container_cpu
       memory = local.container_memory
 
-      # No `command`: see the note on azurerm_container_app.this.
       args = ["backup"]
 
       dynamic "env" {
@@ -59,7 +45,6 @@ resource "azurerm_container_app_job" "backup" {
 
   tags = local.tags
 
-  # As the other jobs: `make deploy` owns the image and the env.
   lifecycle {
     ignore_changes = [
       template[0].container[0].image,

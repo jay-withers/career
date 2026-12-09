@@ -1,23 +1,7 @@
-"""One entrypoint — `career serve|pipeline|digest|show|seed|backup|selfcheck`.
+"""One entrypoint: `career serve|pipeline|digest|show|seed|backup|selfcheck`.
 
-`serve` is the web application; `pipeline` is what the twice-weekly Container
-Apps Job runs (and what the app's "refresh now" button also calls,
-in-process — see api/routes.py); `digest` is what the weekly one runs, and
-with `--preview` renders the email to files instead of sending it; `backup`
-is the nightly encrypted copy of the profile to R2 (see backup.py). `show`
-is an operator command that runs against the real blobs, so it needs
-`PROFILE_CONTAINER_URL`/`JOBS_CONTAINER_URL` and a credential with `Storage
-Blob Data Contributor` on each container — which whoever applied the
-Terraform already has. `seed` is
-the opposite: it refuses to run unless those two variables are *unset*,
-since it writes invented data (see seed.py) to the local-file fallback for
-local development, and must never be able to reach the real blobs.
-
-Note Terraform deliberately sets **no** `command`: the Dockerfile's
-`ENTRYPOINT` names this console script, and duplicating that name in
-Terraform creates a second source of truth. See
-terraform/main.container-apps.tf's comment for the outage that taught this
-in jay-withers/gym-log; `args` picks the subcommand.
+`seed` refuses to run while the container URLs are set: it writes invented
+data. Terraform sets only `args`, never `command`.
 """
 
 from __future__ import annotations
@@ -47,13 +31,7 @@ def _configure_logging() -> None:
 
 
 def _terminate(signum: int, _frame: object) -> None:
-    """Turn SIGTERM into an exception so `finally` blocks run.
-
-    Container Apps sends SIGTERM before SIGKILL when a replica is scaled
-    down — which, at `min_replicas = 0`, happens after every visit. Without
-    this the default disposition kills the process outright and buffered
-    telemetry goes with it.
-    """
+    """Turn SIGTERM into an exception, so `finally` blocks (and the telemetry flush) run."""
     raise SystemExit(f"terminated by signal {signum}")
 
 
@@ -62,8 +40,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     serve = sub.add_parser("serve", help="run the web application")
-    # S104: binds all interfaces on purpose: Container Apps ingress reaches the container over the
-    # pod network, and 127.0.0.1 would be unreachable.
+    # S104: Container Apps ingress reaches the container over the pod network.
     serve.add_argument("--host", default="0.0.0.0")  # noqa: S104
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument("--reload", action="store_true", help="reload on edit, for local work")

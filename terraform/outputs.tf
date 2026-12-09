@@ -3,10 +3,7 @@ output "resource_group_name" {
   value       = data.azurerm_resource_group.this.name
 }
 
-# The whole point of the deployment: the URL opened in a browser. The custom
-# domain, not `azurerm_container_app.this.ingress[0].fqdn` (the
-# platform-issued default hostname, still live but no longer the one to
-# bookmark) or `latest_revision_fqdn` (which changes with every revision).
+# The custom domain: `latest_revision_fqdn` changes with every revision.
 output "app_url" {
   description = "The application's stable HTTPS URL. Bookmark this one; it survives deploys."
   value       = "https://${azurerm_container_app_custom_domain.career.name}"
@@ -57,9 +54,7 @@ output "identity_client_id" {
   value       = azurerm_user_assigned_identity.this.client_id
 }
 
-# What `make deploy` pushes onto the running revision, because `common_env`
-# sits under `ignore_changes` and Terraform will therefore never update it
-# itself.
+# `make deploy` pushes this: `common_env` is under `ignore_changes`.
 output "profile_container_url" {
   description = "Blob container holding the career profile, for `make deploy` and for `make show` run locally."
   value       = "${azurerm_storage_account.this.primary_blob_endpoint}${azurerm_storage_container.profile.name}"

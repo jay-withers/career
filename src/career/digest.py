@@ -1,22 +1,7 @@
-"""The weekly email: this week's new matches, sent through Resend.
+"""The weekly email: this week's new matches, from the cached jobs, through Resend.
 
-Run by `career digest` — the Friday-evening Container Apps Job
-(terraform/main.container-apps-job-digest.tf). It reads the job cache the
-scheduled pipeline already wrote rather than fetching anything itself, so it
-costs one Resend call and nothing else.
-
-**Resend over the plain HTTP API, not an SDK** — one POST with a bearer
-token is the whole integration, and httpx is already a dependency.
-
-**Missing configuration skips the send rather than failing**, the same as a
-job board without its key: `RESEND-API-KEY` and `DIGEST-TO` (the recipient,
-a secret only to keep a personal address out of this public repo) are both
-optional secrets. A Resend error, though, fails the job — "the email didn't
-go" must show up as a failed run, not as a quiet log line.
-
-**Retries can't send twice.** The request carries an idempotency key naming
-the ISO week, so the job's own retry (or a manual re-run the same week)
-is answered by Resend with the email it already sent.
+Missing configuration skips the send; a Resend error fails the job. The
+idempotency key names the ISO week, so a retry can't send twice.
 """
 
 from __future__ import annotations
@@ -38,8 +23,7 @@ from .settings import optional_secret, settings
 logger = logging.getLogger(__name__)
 
 RESEND_URL = "https://api.resend.com/emails"
-# How far back "new this week" reaches, and how many listings the email
-# shows — enough to skim on a phone, not a second Jobs page.
+# Enough to skim on a phone, not a second Jobs page.
 WINDOW = timedelta(days=7)
 TOP_N = 10
 
@@ -61,9 +45,8 @@ class Digest:
 
 
 def build_digest(profile: Profile, jobs: JobsDocument, now: datetime) -> Digest:
-    """Render the email from what's cached. Always produces one — a week with
-    nothing new still says so, which is also how a silent failure of the
-    scheduled pipeline gets noticed."""
+    """Render the email from what's cached. Always one: an empty week says so,
+    which is how a silently failing pipeline gets noticed."""
     waiting = [
         listing for listing in jobs.listings if listing.status == "new" and not is_excluded(listing)
     ]

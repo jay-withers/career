@@ -1,16 +1,6 @@
-"""Market insights: what the accumulated job-listing corpus says.
+"""Market insights: how often the profile's own skills and each title appear in listings.
 
-Scoped deliberately narrow for v1: rather than open-ended keyword extraction
-over free-text descriptions (which needs real NLP to do well), this counts
-how often each skill *already in the profile* appears across the fetched
-listings, and how often each distinct job title appears. That answers the
-question that actually feeds advancement.py — "which of what I already have
-is in demand, and what titles keep showing up" — without a new dependency.
-
-Needs enough accumulated listings to say anything useful; a single day's
-fetch is a snapshot, not a trend. `listing_count` is carried on the result
-so the UI can caveat a small sample honestly rather than presenting day-one
-numbers as settled fact.
+`listing_count` is carried so the UI can caveat a small sample.
 """
 
 from __future__ import annotations
@@ -25,8 +15,7 @@ TOP_N = 15
 
 
 def generate_insights(listings: tuple[JobListing, ...], profile: Profile) -> MarketInsights:
-    # Matched exactly as matching.py scores them, so "in demand" and "this
-    # listing mentions it" never disagree.
+    # Matched exactly as matching.py scores them, so the two never disagree.
     matchers = [skill_matcher(f"{listing.title} {listing.description}") for listing in listings]
     skill_counts: Counter[str] = Counter()
     for skill in profile.all_skills:

@@ -1,9 +1,4 @@
-"""Fixtures shared by the suite.
-
-Adapted from jay-withers/gym-log tests/conftest.py: the point of
-`fake_secrets` is that no test can reach a real Key Vault or a real storage
-account, however a developer's own environment happens to be configured.
-"""
+"""Fixtures shared by the suite; `fake_secrets` keeps every test off real Azure."""
 
 from __future__ import annotations
 
@@ -16,12 +11,7 @@ from career import settings as settings_module
 
 @pytest.fixture(autouse=True)
 def fake_secrets(monkeypatch: pytest.MonkeyPatch, tmp_path) -> Iterator[None]:
-    """Resolve every secret from the environment, never from Azure.
-
-    `KEY_VAULT_URI` and the two container URLs must stay empty: any one set
-    would let a missing value fall through to a real network call, and the
-    test would then pass or fail depending on whose laptop it ran on.
-    """
+    """Resolve every secret from the environment, never from Azure."""
     monkeypatch.setenv("APP_PASSCODE", "test-passcode")
     monkeypatch.delenv("KEY_VAULT_URI", raising=False)
     monkeypatch.delenv("PROFILE_CONTAINER_URL", raising=False)
@@ -33,8 +23,7 @@ def fake_secrets(monkeypatch: pytest.MonkeyPatch, tmp_path) -> Iterator[None]:
     monkeypatch.delenv("GOOGLE_JOBS_MONTHLY_SEARCHES", raising=False)
     monkeypatch.delenv("GOOGLE_JOBS_SEARCHES_PER_RUN", raising=False)
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
-    # Same reasoning: a developer with this set would otherwise have the
-    # suite configure a real exporter and ship spans.
+    # Or a developer's own setting would ship spans from the suite.
     monkeypatch.delenv("APPLICATIONINSIGHTS_CONNECTION_STRING", raising=False)
     monkeypatch.setenv("LOCAL_PROFILE_PATH", str(tmp_path / "profile.json"))
     monkeypatch.setenv("LOCAL_JOBS_PATH", str(tmp_path / "jobs.json"))

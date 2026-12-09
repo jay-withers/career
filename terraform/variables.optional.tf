@@ -4,8 +4,7 @@ variable "project_name" {
   default     = "career"
 
   validation {
-    # Lowercase only (container apps reject uppercase), and short enough that
-    # `ca-<project>-<env>` fits the 32 characters container apps allow.
+    # Lowercase, and short enough for 32-character container app names.
     condition     = can(regex("^[a-z][a-z0-9]{1,14}$", var.project_name))
     error_message = "project_name must be 2-15 lowercase alphanumerics starting with a letter."
   }
@@ -19,9 +18,7 @@ variable "tags" {
 
 # --- the shared platform ------------------------------------------------------
 #
-# Resolved by name rather than from the platform's Terraform state. These
-# defaults match jay-withers/azure-container-apps at its own defaults; run
-# `make outputs` there to confirm.
+# Defaults match jay-withers/azure-container-apps at its own defaults.
 
 variable "platform_resource_group_name" {
   description = "Resource group holding the shared Container Apps environment."

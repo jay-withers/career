@@ -1,13 +1,7 @@
 """What a form posts: reading it, refusing it, and giving it back.
 
-**A value that would record something wrong is refused, never guessed at.** The
-checks live here, at the form, and not in `model.py`: a document stored before
-a check existed must still load.
-
-A refusal raises `InvalidInput`. A browser gets the page the form was on, with
-the reason beside the form and everything typed still in it
-(`routes.refused_page`), which is what `form_at` is for in a template. Nothing
-here needs JavaScript. Shaped after jay-withers/finances' `api/forms.py`.
+Checks live here rather than in `model.py`, so a document stored before a
+check existed still loads.
 """
 
 from __future__ import annotations
@@ -29,12 +23,10 @@ from ..model import WORK_ARRANGEMENTS, Certification, JobPreferences, Role
 
 
 class InvalidInput(Exception):
-    """A form value refused before anything was written. Handled in
-    main.create_app.
+    """A form value refused before anything was written.
 
-    `part` says which part of a long form the message belongs beside. `form` is
-    the action of the form to give it back on, when that isn't the one posted;
-    "" is the top of the page, for when there is none.
+    `part` says which part of a long form the message belongs beside; `form`
+    is the action to give it back on, when that isn't the one posted.
     """
 
     def __init__(
@@ -52,9 +44,8 @@ class InvalidInput(Exception):
 
 
 async def posted(request: Request) -> dict[str, str]:
-    """Every field posted. Starlette keeps it, so a refusal can read it again
-    after the route has. Not `Form()` parameters, which can't tell a box left
-    blank from one that wasn't on the form."""
+    """Every field posted. Not `Form()` parameters, which can't tell a blank box
+    from a missing one."""
     return {name: str(value) for name, value in (await request.form()).items()}
 
 
@@ -81,16 +72,14 @@ _FILLERS = frozenset("\u115f\u1160\u2800\u3164\uffa0")
 
 
 def seen(stored: object) -> str:
-    """Text trimmed, or "" when nothing in it can be seen: `strip` keeps
-    zero-width characters and the like. Stored by hand, it may not be text."""
+    """Text trimmed, or "" when nothing in it can be seen (`strip` keeps zero-width characters)."""
     text = "" if stored is None else str(stored)
     visible = any(unicodedata.category(c)[0] in "LNPS" and c not in _FILLERS for c in text)
     return text.strip() if visible else ""
 
 
 def named(*names: object) -> str:
-    """What to call something: "Engineer at Acme", less any part that is blank,
-    as one stored before names were checked may be. A template global."""
+    """What to call something: "Engineer at Acme", less any blank part."""
     return " at ".join(name for name in map(seen, names) if name)
 
 
@@ -114,8 +103,7 @@ def _date(form: Mapping[str, str], name: str, label: str) -> date | None:
 
 
 def _number(raw: str, label: str) -> float | None:
-    """A non-negative number, None when blank. `float` alone accepts "nan" and
-    "inf"."""
+    """A non-negative number, None when blank; refuses the "nan" and "inf" `float` accepts."""
     if not raw.strip():
         return None
     try:
@@ -150,8 +138,7 @@ def role(form: Mapping[str, str]) -> Role:
 
 
 def certification(form: Mapping[str, str], stored: Sequence[Certification] = ()) -> Certification:
-    """`stored` is what is being edited: a credential URL already in it is let
-    through, so that one stored before it was checked holds up no other change."""
+    """`stored` is what is being edited: a credential URL already in it is let through."""
     name = _needed(form, "name", "Name")
     issued, expires = _date(form, "issued", "Issued"), _date(form, "expires", "Expires")
     if issued is not None and expires is not None and expires < issued:
@@ -171,12 +158,7 @@ def certification(form: Mapping[str, str], stored: Sequence[Certification] = ())
 
 
 def tags(form: Mapping[str, str], kind: str, stored: tuple[str, ...]) -> tuple[str, ...]:
-    """One tag list as the form leaves it: less the tag whose remove
-    button was pressed, plus whatever is typed in its box, whichever button was.
-
-    Entries are edited one at a time rather than as a comma-separated field, so
-    one can contain a comma. See _tags.html.
-    """
+    """One tag list as the form leaves it: less the removed tag, plus whatever is typed."""
     removed_from, _, removed = form.get("remove", "").partition(" ")
     if removed_from == kind:
         stored = tuple(t for t in stored if t != removed)
@@ -188,7 +170,6 @@ def tags(form: Mapping[str, str], kind: str, stored: tuple[str, ...]) -> tuple[s
     return (*stored, tag)
 
 
-# The names the preferences form gives its tag lists, mapped to the fields.
 PREFERENCE_TAGS = {
     "title-keywords": "desired_titles",
     "description-keywords": "required_keywords",
@@ -197,7 +178,6 @@ PREFERENCE_TAGS = {
 }
 
 
-# The choices for `work_arrangement`, as the page words them.
 ARRANGEMENTS = {"any": "Any", "hybrid": "Remote or hybrid", "remote": "Fully remote only"}
 
 PREFERENCE_BOXES = {
@@ -213,7 +193,6 @@ def boxes(preferences: JobPreferences) -> dict[str, str]:
     stored = preferences.usable()
     values = {name: getattr(stored, name) for name in PREFERENCE_BOXES}
     return {
-        # As it would be typed: 65000, not 65000.0.
         name: f"{value:.15g}" if isinstance(value, float) else value or ""
         for name, value in values.items()
     }
@@ -222,13 +201,8 @@ def boxes(preferences: JobPreferences) -> dict[str, str]:
 def preferences(form: Mapping[str, str], stored: JobPreferences) -> JobPreferences:
     """`stored`, with what was typed on the preferences page.
 
-    The page is one form, so that no button can drop what was typed beside
-    another. That would let a page left open put back everything another tab
-    had changed, so it carries the values it was opened with (`was_<name>`). A
-    post that would change a value stored since then is refused, and the page
-    given back with today's values as the ones it was opened with
-    (`part="changed"`): saving again then means what the boxes say. Even a box
-    left as it was counts, since it may have been typed back to that.
+    The page carries the values it was opened with (`was_<name>`), so a post
+    that would overwrite something changed since in another tab is refused.
     """
     now = boxes(stored)
     typed = {name: form[name] for name in now if name in form and form[name] != now[name]}
@@ -264,9 +238,7 @@ def preferences(form: Mapping[str, str], stored: JobPreferences) -> JobPreferenc
         changes["home_location"] = _needed(form, "home_location", "Home location")
 
     updated = replace(stored, **changes)
-    # An unknown home would quietly weaken the distance limit, the only thing it
-    # is for. One already stored is pointed out on the page instead of holding
-    # up every other change.
+    # An unknown home would quietly weaken the distance limit.
     if typed.keys() & {"home_location", "max_distance_miles"} and unmeasurable(updated):
         raise InvalidInput(
             f"{updated.home_location or 'A blank home'} isn't a town this app knows, "
@@ -288,12 +260,8 @@ def unmeasurable(preferences: JobPreferences) -> bool:
 def marks(entries: Sequence[Role | Certification]) -> list[str]:
     """What each entry's forms are addressed by: a digest of what it says.
 
-    A position would go wrong the moment an earlier entry was deleted, and a
-    page left open would then edit or delete the wrong one. An entry changed or
-    deleted since answers to no mark instead. Skills are left out: they are
-    edited on their own page, which shouldn't make this one stale. An entry with
-    an exact double is only known by its place, so its mark covers the whole
-    list, and pressing delete twice can't take both.
+    Not a position, which would shift when an earlier entry was deleted and
+    let a stale page edit the wrong one.
     """
     said = [
         json.dumps({k: v for k, v in entry.to_dict().items() if k != "skills"}) for entry in entries
@@ -307,9 +275,7 @@ def marks(entries: Sequence[Role | Certification]) -> list[str]:
 
 
 def newest_first[E: (Role, Certification)](entries: Sequence[E]) -> list[tuple[str, E]]:
-    """Each entry with its mark, in the order the profile's pages list them:
-    current roles, then by start or issue date, undated certifications last. Of
-    two with the same date, the last added is first."""
+    """Each entry with its mark, in the order the profile's pages list them."""
     today = date.today()
 
     def newness(marked: tuple[str, E]) -> tuple[bool, date]:
@@ -348,9 +314,7 @@ class FormState:
         return stored if self.posted is None else self.posted.get(name, "")
 
     def unsaved(self, stored: Mapping[str, object] | None = None) -> bool:
-        """Whether a refused form holds anything typed that isn't stored, which
-        the browser asks about before leaving (base.html). A box still saying
-        what the page was opened with wasn't typed in."""
+        """Whether a refused form holds anything typed that isn't stored."""
         posted = self.posted or {}
         return any(
             value.replace("\r\n", "\n") not in (_said(stored, name), posted.get(f"was_{name}"))

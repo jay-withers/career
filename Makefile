@@ -2,8 +2,6 @@ TF_DIR := terraform
 ENV ?= dev
 
 IMAGE_REGISTRY ?= ghcr.io/jay-withers/career
-# Defaults to the local commit, which is what you want when iterating: build,
-# push, and the tag you just built is the one you reference.
 IMAGE_TAG ?= $(shell git rev-parse --short HEAD)
 # `file` means the ?= default fired rather than the caller passing one.
 IMAGE_TAG_EXPLICIT := $(filter-out file,$(origin IMAGE_TAG))
@@ -25,9 +23,7 @@ install: ## Install mise tools, pre-commit hooks and Python dependencies
 test: ## Run the test suite
 	uv run --extra dev pytest
 
-# tests/e2e/ skips without Chromium (and fails under CI, which installs it).
-# This installs it, then runs only the browser tests. `--with-deps` is left to
-# CI: it needs root for apt.
+# `--with-deps` is left to CI: it needs root for apt.
 e2e: ## Install Playwright's Chromium and run the browser tests in tests/e2e/
 	uv run --extra dev playwright install chromium
 	uv run --extra dev pytest tests/e2e
@@ -38,19 +34,14 @@ typecheck: ## Type-check src/ and tests/ with mypy (config in pyproject.toml)
 lint: ## Run every pre-commit hook against every file
 	pre-commit run --all-files
 
-# No Azure at all: with no PROFILE_CONTAINER_URL/JOBS_CONTAINER_URL each
-# document falls back to a local file, and APP_PASSCODE is read from the
-# environment before Key Vault is ever consulted.
-# PORT= serves elsewhere, so a second worktree's app can run beside this one.
-# Unset or empty means 8000.
+# No Azure: each document falls back to a local file.
 run: ## Serve locally on PORT (default 8000) against local files
 	APP_PASSCODE=$${APP_PASSCODE:-local} uv run career serve --reload --port "$(or $(PORT),8000)"
 
 seed: ## Write synthetic profile/job data to the local files (pass FORCE=1 to overwrite)
 	PROFILE_CONTAINER_URL= JOBS_CONTAINER_URL= uv run career seed $(if $(FORCE),--force)
 
-# Against the real blobs, so it needs Storage Blob Data Contributor on both
-# containers — which whoever applied the Terraform has.
+# Against the real blobs: needs Storage Blob Data Contributor on both containers.
 show: ## Print the deployed profile and job cache as JSON
 	PROFILE_CONTAINER_URL="$$(terraform -chdir=$(TF_DIR) output -raw profile_container_url)" \
 	JOBS_CONTAINER_URL="$$(terraform -chdir=$(TF_DIR) output -raw jobs_container_url)" \
@@ -67,7 +58,7 @@ pipeline-local: ## Run the pipeline against local files only
 digest-preview: ## Render the weekly email from local files into .digest-preview/, without sending
 	PROFILE_CONTAINER_URL= JOBS_CONTAINER_URL= uv run career digest --preview .digest-preview
 
-# `--platform linux/amd64` is not optional. Container Apps runs amd64 only.
+# Container Apps runs amd64 only; an arm64 image crash-loops with exec format error.
 build: ## Build the image for linux/amd64 (set IMAGE_TAG, defaults to the git SHA)
 	docker buildx build --platform linux/amd64 --load \
 		-t $(IMAGE_REGISTRY)/career:$(IMAGE_TAG) .
@@ -76,8 +67,7 @@ push: ## Push the image to ghcr.io (needs write:packages)
 	gh auth token | docker login ghcr.io -u $$(gh api user --jq .login) --password-stdin
 	docker push $(IMAGE_REGISTRY)/career:$(IMAGE_TAG)
 
-# A bare `make deploy` is a hard error, unlike build/push: the default would
-# silently roll the app onto whatever commit happens to be checked out.
+# No default tag: the local SHA may never have been pushed.
 deploy: ## Roll an image tag onto the app and every job (IMAGE_TAG required)
 	@if [ -z "$(IMAGE_TAG_EXPLICIT)" ]; then \
 		echo "error: pass a tag explicitly, e.g. make deploy IMAGE_TAG=v0.1.0" >&2; exit 1; fi
@@ -112,9 +102,7 @@ deploy: ## Roll an image tag onto the app and every job (IMAGE_TAG required)
 		BACKUP_R2_ENDPOINT="$$(terraform -chdir=$(TF_DIR) output -raw backup_r2_endpoint)" \
 		BACKUP_AGE_RECIPIENT="$$(terraform -chdir=$(TF_DIR) output -raw backup_age_recipient)"
 
-# What cd-publish rolls back to when a deploy fails its smoke test: the tag
-# on the app now, or nothing if it isn't one of this repo's images yet (a
-# fresh apply leaves Terraform's placeholder image).
+# Empty while the app still runs Terraform's placeholder image.
 deployed-tag: ## Print the image tag live on the app
 	@terraform -chdir=$(TF_DIR) init -reconfigure -backend-config=backends/$(ENV).hcl >/dev/null
 	@az containerapp show \
@@ -123,15 +111,10 @@ deployed-tag: ## Print the image tag live on the app
 		--query 'properties.template.containers[0].image' -o tsv \
 		| sed -n 's|^$(IMAGE_REGISTRY)/career:||p'
 
-# The smoke test is jay-withers/workflows' scripts/smoke.sh, fetched at the
-# commit cd-publish pins container-apps-deploy.yml to: one copy for every app
-# repo, the same version in CI and in a local run, and Renovate's bump of that
-# pin moves it.
+# The shared smoke.sh, at the commit cd-publish pins the deploy workflow to.
 WORKFLOWS_SHA = $(shell sed -n 's|.*container-apps-deploy\.yml@\([0-9a-f]\{40\}\).*|\1|p' .github/workflows/cd-publish.yml | head -n 1)
 SMOKE_SH_URL = https://raw.githubusercontent.com/jay-withers/workflows/$(WORKFLOWS_SHA)/scripts/smoke.sh
 
-# Run by cd-publish after every deploy (and by hand after a local one). A
-# failure there rolls back to `make deployed-tag`'s answer.
 smoke: ## Check IMAGE_TAG is live and ready on the app, and selfcheck every job (IMAGE_TAG required)
 	@if [ -z "$(IMAGE_TAG_EXPLICIT)" ]; then \
 		echo "error: pass the tag to check, e.g. make smoke IMAGE_TAG=v0.1.0" >&2; exit 1; fi

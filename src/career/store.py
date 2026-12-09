@@ -1,20 +1,7 @@
-"""Where the profile and the job cache live: two JSON blobs, each read whole
-and written whole.
+"""Where the profile and the job cache live: two JSON blobs, each read and written whole.
 
-Adapted from jay-withers/gym-log src/gymlog/store.py. The blob client, the
-lazy-import discipline and the ETag/retry mechanics are the same; this
-version parametrizes over *which* document (profile or jobs) rather than
-hard-coding one, since this app owns two.
-
-**Concurrency.** One user and `max_replicas = 1`, so a lost update needs two
-browser tabs — or a browser tab racing the scheduled pipeline job — to even
-be possible. It is still guarded, because the cost is one header: every write
-carries an `If-Match` on the ETag read at the start, and `update()` retries
-once against the newer document.
-
-With no container configured, each document falls back to a local file,
-which is what makes `make run` and the test suite work against nothing but a
-checkout.
+Writes carry `If-Match`, and `update()` retries once on a conflict (a tab can
+race the pipeline). With no container configured each is a local file.
 """
 
 from __future__ import annotations
@@ -35,7 +22,6 @@ from .settings import credential, settings
 logger = logging.getLogger(__name__)
 
 
-# The profile's blob (and backup) name.
 PROFILE_BLOB = "profile.json"
 
 
@@ -63,12 +49,7 @@ def save_profile(
 
 
 def load_profile_raw() -> bytes | None:
-    """The profile's bytes exactly as stored, or None if it has never been written.
-
-    For the backup (career.backup), which must copy what is there rather than
-    what this version of the model would write back. Only absence is
-    tolerated, as in `load_profile`.
-    """
+    """The profile's bytes exactly as stored, for the backup, or None if never written."""
     cfg = settings()
     blob = _blob(cfg.profile_container_url, PROFILE_BLOB)
     if blob is None:
@@ -115,13 +96,10 @@ _POSITION = re.compile(r"\[\d+\]")
 
 
 def _refuse(problems: list[str], tolerated: Collection[str]) -> None:
-    """Raise `IntegrityError` for any problem not in `tolerated`, before anything
-    is sent: a route or pipeline bug must not be able to put a broken document
-    in storage. `tolerated` are problems the stored document already had
-    (`_update` passes them), so one old violation can't make every later write
-    fail."""
-    # Deleting a role or certification moves the ones after it, so a stored
-    # problem can come back under another position without being a new one.
+    """Raise `IntegrityError` for any problem not in `tolerated` (the stored
+    document's own), before anything is sent."""
+    # Deleting an entry moves the ones after it, so a stored problem can come
+    # back under another position.
     moved = Counter(_POSITION.sub("[]", p) for p in tolerated if p not in problems)
     new = []
     for problem in problems:
@@ -151,12 +129,7 @@ def _load[T: _Document](
     local_path: str,
     empty_type: type[T],
 ) -> tuple[T, str | None]:
-    """Read a document and the ETag to write it back against.
-
-    A blob (or local file) that has never existed yields an empty document
-    and no ETag — that is a first run, not a failure. Every other error
-    propagates.
-    """
+    """Read a document and its ETag; a never-created one is empty, not a failure."""
     blob = _blob(container_url, blob_name)
     if blob is None:
         path = pathlib.Path(local_path)
@@ -187,9 +160,7 @@ def _save(
 ) -> str | None:
     """Write a document, refusing to clobber one that moved underneath us.
 
-    `etag` is the value from the `_load()` that produced this document. None
-    means "this must be a create", which is what stops two first-runs racing
-    and one of them winning silently.
+    `etag` None means "must be a create".
     """
     blob = _blob(container_url, blob_name)
     if blob is None:
@@ -231,11 +202,9 @@ def _update[T](
     change: Callable[[T], T],
     check: Callable[[T], list[str]],
 ) -> T:
-    """Read, apply `change`, write — retrying once if the document moved.
+    """Read, apply `change`, write, retrying once if the document moved.
 
-    `change` must be pure and cheap: on a conflict it is called a second
-    time against the newer document, so anything with a side effect would
-    happen twice.
+    `change` must be pure: on a conflict it runs a second time.
     """
     for attempt in (1, 2):
         document, etag = load()
@@ -253,11 +222,7 @@ def _update[T](
 
 
 def _blob(container_url: str, blob_name: str):
-    """A client for `blob_name` in `container_url`, or None when unconfigured.
-
-    Imported lazily so the model and its tests never need the Azure SDK
-    present — the same reason `settings.py` defers its Azure imports.
-    """
+    """A client for `blob_name` in `container_url`, or None when unconfigured."""
     if not container_url:
         return None
 
