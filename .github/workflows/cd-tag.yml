@@ -11,7 +11,7 @@ jobs:
   tag:
     permissions:
       contents: write
-    uses: jay-withers/workflows/.github/workflows/release.yml@749fac843a799004310d73bd08b6d663046ad08e # v1.42.5
+    uses: jay-withers/workflows/.github/workflows/release.yml@dab8cf8faed524f443a38fcd0d35a9623add1e81 # v1.43.1
 
   # Only republish when the image changed. Keep the paths in step with
   # ci-container-build.yml and the Dockerfile's COPY lines.
