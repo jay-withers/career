@@ -1,20 +1,9 @@
 name: ci-container-build
 
-# Builds the image on a pull request, without pushing.
-#
-# The runners are amd64, which is what Container Apps runs, so this build is
-# native — proving the image builds on the target architecture is the point.
-#
-# The mechanics live in jay-withers/workflows' docker.yml, which cd-publish
-# also calls, so the two stay honest against each other.
 on:
   pull_request:
     branches: [main]
-  # Daily on main as well, so a fix published upstream for something in the
-  # image (a CVE the Trivy gate fails on) is heard about the day it lands,
-  # through a build-failed issue, rather than as every Renovate PR failing
-  # container-build for a reason unrelated to it. Run it by hand to re-check
-  # once fixed; the next green build closes the issue.
+  # Daily too, so an upstream fix the Trivy gate needs is reported the day it lands.
   schedule:
     - cron: "05 5 * * *"
   workflow_dispatch:
@@ -23,11 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  # The path filter lives here rather than on the trigger, so the workflow runs
-  # on every pull request and the container-build gate below always reports.
-  # A trigger-level filter would mean a docs-only pull request never produced
-  # the check, and a required check that never reports leaves the pull request
-  # pending for ever.
+  # Filtered here, not on the trigger, so the required check always reports.
   changes:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -50,8 +35,6 @@ jobs:
               - 'mise.toml'
               - '.github/workflows/ci-container-build.yml'
 
-  # push is left at its default of false: a pull request must never publish
-  # an image.
   build:
     needs: changes
     # Outside a pull request `changes` is skipped, and a skipped need would
@@ -69,14 +52,8 @@ jobs:
         [{"name": "career", "context": ".", "python": "python"}]
       failure-issue: ${{ github.event_name != 'pull_request' }}
 
-  # `build` above proves the image builds; it doesn't prove it runs. Docker
-  # exports a `push: false` build straight to the layer cache with nothing
-  # left in the local daemon to inspect, so this rebuilds it (a cache hit
-  # against the same scope, not a second real build), loads it locally, and
-  # checks both things the Dockerfile's own comment warns can go
-  # wrong silently: the wrong --platform produces an image that reports the
-  # wrong architecture, and one that crash-loops with an exec format error
-  # and no other clue right up until Container Apps starts it.
+  # `build` proves the image builds, not that it runs: this loads it from the
+  # cache and checks its architecture and that it starts.
   verify:
     name: Verify image architecture and startup
     needs: build
@@ -109,9 +86,7 @@ jobs:
 
       - name: Start the container and wait for it to report healthy
         run: |
-          # APP_PASSCODE isn't otherwise set here, and the app's lifespan
-          # hook resolves it eagerly at startup (fail-closed, since
-          # REQUIRE_PASSCODE defaults on) — same reason `make run` sets it.
+          # The lifespan resolves APP_PASSCODE eagerly at startup.
           docker run -d --name career-ci -e APP_PASSCODE=ci-verify career:ci-verify
 
           for _ in $(seq 1 30); do
@@ -140,11 +115,7 @@ jobs:
         if: always()
         run: docker rm -f career-ci
 
-  # The required status check ("container-build"), covering both the build and
-  # the startup check. Skipped counts as success, so a pull request that
-  # touches nothing in the image passes; a failed or cancelled job fails it.
-  # Without this, Renovate's platform auto-merge did not wait for the build,
-  # and a Python 3.15 base image that could not build merged.
+  # The required check. Skipped counts as success.
   container-build:
     needs: [changes, build, verify]
     if: always()

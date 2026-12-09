@@ -1,6 +1,4 @@
-"""Exercises the local-file fallback only — see conftest.fake_secrets, which
-keeps PROFILE_CONTAINER_URL/JOBS_CONTAINER_URL empty for every test.
-"""
+"""The local-file fallback; `fake_secrets` keeps the container URLs empty."""
 
 from __future__ import annotations
 

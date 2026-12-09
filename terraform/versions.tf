@@ -2,7 +2,6 @@ terraform {
   required_version = ">= 1.9"
 
   # Partial: per-environment values live in backends/<env>.hcl.
-  #   terraform init -backend-config=backends/dev.hcl
   # Anything not touching state must init with -backend=false, or this prompts.
   backend "azurerm" {}
 
@@ -11,7 +10,6 @@ terraform {
       source  = "hashicorp/azurerm"
       version = "~> 5.0"
     }
-    # The storage account name's unique suffix (main.naming.tf).
     random = {
       source  = "hashicorp/random"
       version = "~> 3.0"
@@ -26,18 +24,13 @@ provider "azurerm" {
     }
 
     key_vault {
-      # Let destroy actually remove the vault rather than leaving a
-      # soft-deleted one holding the name.
       purge_soft_delete_on_destroy = true
     }
   }
 
   use_oidc = true
 
-  # The storage account below disables shared-key auth
-  # (`shared_access_key_enabled = false`), Entra-ID-only. Without this, the
-  # provider still falls back to account-key auth to read ancillary
-  # properties (e.g. queue properties) even when only blob is used, and that
-  # fallback is what's rejected with `KeyBasedAuthenticationNotPermitted`.
+  # Storage is Entra-only, and the provider otherwise falls back to key auth for
+  # ancillary properties, which fails with KeyBasedAuthenticationNotPermitted.
   storage_use_azuread = true
 }

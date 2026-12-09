@@ -1,25 +1,8 @@
 """The rules career's two documents must keep, checked wherever they are written.
 
-`Profile.from_json` and `JobsDocument.from_json` forgive missing fields, so a
-parse proves little: a role that ends before it starts, a NaN minimum salary
-typed into the preferences form, or two copies of one listing all parse.
-
-Through jay-withers/appkit's `appkit.integrity`:
-
-- `store.update_profile`/`update_jobs` refuse a change that adds a problem,
-  before anything is sent. One already stored is tolerated, so a document
-  never goes read-only.
-- `selfcheck` runs appkit's round trip against the live profile after every
-  deploy, so a release that would drop a stored value is rolled back before it
-  writes. Not the rules: a deploy can't change the data, and one old violation
-  would otherwise block every release.
-- the nightly backup judges the copied profile's rules and round trip after
-  every copy is in R2, which is where a stored violation is reported.
-
-**A problem names where, never what**: a role or certification by its position,
-which deleting an earlier one changes (`store._refuse` allows for it), a
-listing by its source and the board's own id. Never a company, a title or a salary: these
-lines reach Log Analytics.
+`from_json` forgives missing fields, so a parse alone proves little. A problem
+names a position or board id, never a company, title or salary: these reach
+Log Analytics.
 """
 
 from __future__ import annotations
@@ -41,16 +24,11 @@ __all__ = [
     "parse_profile",
 ]
 
-# new -> reviewed -> (dismissed | applied), as `JobListing.status` documents.
 LISTING_STATUSES = ("new", "reviewed", "dismissed", "applied")
 
-# Stored keys this release reads and migrates rather than keeps, as
-# (object path, key). `remote_only` became `work_arrangement`; a profile not
-# saved since still carries it, and that is a migration, not data lost.
+# Stored keys this release migrates rather than keeps, as (object path, key).
 MIGRATED = ((("preferences",), "remote_only"),)
 
-# What `parse_profile` hands appkit: the profile, and the stored JSON whose
-# stamp and migrated keys `dump_profile` carries over.
 Parsed = tuple[Profile, dict[str, Any]]
 
 
@@ -61,11 +39,7 @@ def parse_profile(raw: bytes) -> Parsed:
 
 def dump_profile(parsed: Parsed) -> str:
     """The profile as this release writes it, with the stored `schema_version`
-    and any `MIGRATED` keys put back, so the round trip judges the data alone.
-
-    A reader that reshapes any other stored field is still reported: add the
-    old key to `MIGRATED` with the change that migrates it.
-    """
+    and any `MIGRATED` keys put back, so the round trip judges the data alone."""
     profile, stored = parsed
     payload = profile.to_dict()
     if "schema_version" in stored:

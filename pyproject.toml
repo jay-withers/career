@@ -4,13 +4,7 @@ version = "0.1.0"
 description = "Career profile, job-opportunity aggregation and market/advancement insights"
 requires-python = ">=3.12"
 
-# One package, one image, several entrypoints (serve, pipeline, show, seed).
-# They share the model and the store, so splitting them would mean multiple
-# builds of near-identical layers.
 dependencies = [
-  # Shared with career, finances and gym-log: security headers, the passcode
-  # gate, secret resolution, the backup and selfcheck (jay-withers/appkit).
-  # Installed from a git tag, set in [tool.uv.sources] below.
   "appkit[azure,backup,web]",
   "pydantic>=2.9",
   "pydantic-settings>=2.5",
@@ -25,30 +19,21 @@ dependencies = [
   "azure-keyvault-secrets>=4.9",
   "azure-storage-blob>=12.24",
   "azure-monitor-opentelemetry>=1.6",
-  # The job-board adapter (Reed) needs an HTTP client.
-  # The advancement-guidance step's DeepSeek call deliberately does not: its
-  # API is OpenAI-compatible, so a plain urllib.request call is enough for
-  # one request a day — see advancement.py.
+  # The job-board adapter; the DeepSeek call uses plain urllib.
   "httpx>=0.27",
-  # The nightly off-Azure backup (backup.py): age encryption, and R2 through
-  # its S3 API. Both imported lazily, only by the backup job and its selfcheck.
   "pyrage>=1.4",
   "boto3>=1.44",
 ]
 
 [project.optional-dependencies]
 # httpx2, not httpx: starlette's TestClient deprecated the latter, and with
-# `filterwarnings = ["error"]` below that deprecation fails collection
-# outright — same call-out as jay-withers/gym-log's identical pyproject.toml.
+# `filterwarnings = ["error"]` below that deprecation fails collection.
 dev = [
   "pytest>=8.3", "ruff>=0.8", "httpx2>=0.28", "respx>=0.21", "mypy>=2.4.1",
   "boto3-stubs[s3]>=1.44",
-  # Browser tests in tests/e2e/: pytest-playwright and appkit.testing.
   "appkit[e2e]",
 ]
 
-# What the Dockerfile's ENTRYPOINT resolves to. Terraform sets no `command`,
-# so this name lives in exactly one place.
 [project.scripts]
 career = "career.cli:main"
 
@@ -56,10 +41,7 @@ career = "career.cli:main"
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-# appkit comes from a git tag (the builder image carries git for it). Set
-# here rather than as `appkit @ git+...` in dependencies: Renovate reads a
-# uv git source's tag and raises the bump with `uv lock`, but skips a
-# PEP 508 direct reference.
+# A uv git source, not a direct reference: Renovate only bumps the former.
 [tool.uv.sources]
 appkit = { git = "https://github.com/jay-withers/appkit", tag = "v0.8.18" }
 
@@ -71,8 +53,6 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-# S: bandit's security rules, so a risky pattern fails the commit locally
-# rather than waiting for CodeQL on the pull request.
 select = ["E", "W", "F", "I", "UP", "B", "SIM", "RUF", "S"]
 
 [tool.ruff.lint.flake8-bugbear]
@@ -81,26 +61,15 @@ extend-immutable-calls = [
   "fastapi.Header", "fastapi.Path", "fastapi.Query", "fastapi.File",
 ]
 
-# Test code is exempt from the bandit rules that only make sense in shipped
-# code: pytest is built on `assert` (S101), fixtures use dummy tokens (S105,
-# S106) and loopback binds (S104), and a test may shell out on purpose (S603,
-# S607). Everything else under "S" still applies to tests.
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S104", "S105", "S106", "S603", "S607"]
 
 [tool.mypy]
-# `make typecheck` and CI's `typecheck: mypy` both read this. Tests too, so a
-# changed signature can't leave a stale call behind in them. check_untyped_defs
-# so a function without annotations is still checked inside; the pydantic
-# plugin so a model built with a field it doesn't have is caught.
 files = ["src", "tests"]
 check_untyped_defs = true
 warn_unused_ignores = true
 plugins = ["pydantic.mypy"]
 
-# init_forbid_extra makes the plugin reject an unknown field, and init_typed
-# checks each field's type at the call, rather than leaving it to pydantic's
-# runtime validation.
 [tool.pydantic-mypy]
 init_forbid_extra = true
 init_typed = true
@@ -113,7 +82,6 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 filterwarnings = [
-  # Warnings are errors, so a deprecation in a dependency is seen on the bump
-  # that introduced it rather than on the release that removes the feature.
+  # So a deprecation shows on the bump that introduced it.
   "error",
 ]

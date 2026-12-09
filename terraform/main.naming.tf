@@ -1,7 +1,4 @@
-# The random strings behind the storage account's unique name suffix
-# (locals.naming.tf). They were the archived Azure/naming module's own, with
-# the same arguments (numeric is the module's unique-include-numbers default);
-# the moved blocks keep their stored values, so the account keeps its name.
+# The archived naming module's own random strings; moved blocks keep the account's name.
 resource "random_string" "name_unique" {
   length  = 60
   special = false

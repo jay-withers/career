@@ -55,8 +55,7 @@ def no_fetch(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
 
 def test_run_pipeline_prunes_the_stored_cache(no_fetch: list[int]) -> None:
-    # Reed is off by default now: its unanswered listings go, the ones the
-    # person acted on stay.
+    # Reed is off by default: its unanswered listings go, answered ones stay.
     store.save_jobs(
         JobsDocument(
             listings=(
@@ -118,8 +117,7 @@ def test_guidance_uses_the_same_profile_as_the_insights(
 def test_run_pipeline_refuses_guidance_without_insights(
     monkeypatch: pytest.MonkeyPatch, no_fetch: list[int]
 ) -> None:
-    # merge always sets insights. If a change ever stops it, fail loudly rather
-    # than quietly stop generating guidance.
+    # merge always sets insights; fail loudly if it ever stops.
     monkeypatch.setattr(store, "update_jobs", lambda _change: JobsDocument())
 
     with pytest.raises(RuntimeError, match="no insights"):

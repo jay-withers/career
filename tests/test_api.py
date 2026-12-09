@@ -13,14 +13,10 @@ def login_data(client: TestClient, passcode: str) -> dict[str, str]:
 
 
 def _client() -> TestClient:
-    # Imported here, after conftest's fake_secrets fixture has set the
-    # environment for this test — the module-level `app` in api.main resolves
-    # settings() at import time in a couple of places (the lifespan hook).
+    # Imported after fake_secrets has set the environment.
     from career.api.main import app
 
-    # https, not the TestClient default of http://testserver: the session
-    # cookie is set `Secure` (deps.py), which an http-scheme client silently
-    # refuses to send back — see jay-withers/gym-log's identical fixture.
+    # https: the session cookie is `Secure`, which an http client never sends back.
     return TestClient(app, base_url="https://testserver")
 
 

@@ -1,44 +1,13 @@
 """Google for Jobs, through SerpApi's `google_jobs` engine.
 
-Google gathers job adverts from Indeed, LinkedIn, Reed, Totaljobs and
-employers' own careers sites (anything that publishes JobPosting structured
-data — Teamtailor, Greenhouse, Workday...), and merges the copies of one job
-into a single result that lists every place to apply. Indeed has no public
-search API and blocks fetching its pages, so this is the only way its
-listings, and those only on a company's own site, reach the app.
+The only way Indeed's listings (and employers' own sites) reach the app. A
+missing `SERPAPI-API-KEY` means no listings from here.
 
-Keyed — `SERPAPI-API-KEY` in Key Vault, or `SERPAPI_API_KEY` locally. Missing
-key degrades to "this source contributes nothing", as Reed does.
-
-**Metered.** SerpApi's free plan is 250 searches a month, and each page of
-10 results is one search. So before searching, `fetch` asks SerpApi's
-Account API (free, not counted) how many searches this month has used, and
-spends no more than `settings().google_jobs_monthly_searches` minus that,
-nor more than the account has left, nor more than
-`google_jobs_searches_per_run`, so the month's first runs can't leave its
-last ones (Thursday's, before the digest) with nothing. Searches go round-robin by page: every
-desired title's first page, then every title's second, so a budget that
-runs short still covers every title. Cached searches (an identical request
-within the hour, e.g. a "refresh now" straight after the scheduled run) are
-free, so the request is kept deterministic. If the Account API can't be
-read, nothing is searched: an unknown budget is treated as an empty one.
-
-The query is the desired title alone; where to look goes in `location`,
-which SerpApi wants as one of Google's canonical location names. The home
-location is looked up in SerpApi's (free) Locations API, falling back to
-the whole UK when it isn't a known UK place or there's no distance limit.
-`lrad` is the radius, which Google treats as a hint, so the matcher's
-distance check still applies. Salary isn't a search parameter here; the
-matcher excludes on it when the advert states one.
-
-Google's description is usually the whole advert (sometimes cut short with
-"…"), and there's no per-job endpoint to fetch more from, so listings are
-marked full and the pipeline never asks for a better one.
-
-A search returns Google's top 20 for a title, which shifts from run to run,
-so a listing missing from one run hasn't been withdrawn: Google is in
-`sources.PARTIAL`, and its listings age out after `pipeline.STALE_AFTER`
-instead.
+Metered: the free plan is 250 searches a month, so `fetch` reads the month's
+usage from the free Account API first and stays within its budget, going
+round-robin by page so a short budget still covers every title. If usage
+can't be read, nothing is searched. Requests are kept deterministic, as
+SerpApi's hour-long cache is free.
 """
 
 from __future__ import annotations
@@ -60,8 +29,7 @@ logger = logging.getLogger(__name__)
 SEARCH_URL = "https://serpapi.com/search.json"
 ACCOUNT_URL = "https://serpapi.com/account.json"
 LOCATIONS_URL = "https://serpapi.com/locations.json"
-# Two pages of 10 per title: past the first 20, Google's ranking has mostly
-# drifted off the title.
+# Past the first 20, Google's ranking has mostly drifted off the title.
 PAGES_PER_TITLE = 2
 NATIONWIDE = "United Kingdom"
 KM_PER_MILE = 1.609344
@@ -97,12 +65,7 @@ def _amount(number: str, thousands: str | None) -> float:
 
 
 def _salary(text: str | None) -> tuple[float | None, float | None]:
-    """An annual sterling salary as (min, max), or (None, None).
-
-    A day or hourly rate isn't comparable with `min_salary`, and a figure in
-    another currency isn't either, so both read as "not stated" — which the
-    matcher never excludes on.
-    """
+    """An annual sterling salary as (min, max), or (None, None) for a rate or another currency."""
     if not text or not _ANNUAL_RE.search(text):
         return None, None
     match = _SALARY_RE.search(text)
@@ -143,8 +106,7 @@ def _location(client: httpx.Client, preferences: JobPreferences) -> str:
 
 
 def _budget(client: httpx.Client, api_key: str) -> int:
-    """Searches this run may make: this run's share, or what's left of the
-    month's allowance if that's less."""
+    """Searches this run may make: its share, or what's left of the month if less."""
     response = client.get(ACCOUNT_URL, params={"api_key": api_key})
     response.raise_for_status()
     account = response.json()
@@ -230,13 +192,11 @@ def fetch(client: httpx.Client, preferences: JobPreferences) -> list[JobListing]
                 response.raise_for_status()
                 body = response.json()
             except (httpx.HTTPError, ValueError) as exc:
-                # Keep what the earlier searches found: a rate limit or an
-                # outage would fail every later search too, so stop here.
+                # A rate limit or outage would fail every later search too, so stop.
                 logger.warning("google: a search failed, keeping what was found: %s", exc)
                 failed = True
                 break
-            # "Google hasn't returned any results for this query." comes back
-            # as a 200 with an `error` and no results; it isn't charged.
+            # "No results" is a 200 with an `error`, and isn't charged.
             if "error" in body and not body.get("jobs_results"):
                 logger.info("google: no results for a title search: %s", body["error"])
             for result in body.get("jobs_results") or ():

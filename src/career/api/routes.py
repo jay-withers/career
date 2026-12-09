@@ -1,8 +1,4 @@
-"""Every page the application serves.
-
-Server-rendered Jinja2. `POST` handlers redirect rather than render, so a
-reload after adding a role or updating a job's status does not resubmit it.
-"""
+"""Every page. POST handlers redirect, so a reload doesn't resubmit."""
 
 from __future__ import annotations
 
@@ -42,26 +38,19 @@ STATIC_DIR = PACKAGE_DIR / "static"
 
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 templates.env.globals["csrf_token"] = csrf.token
-# The release this revision runs, beside the app's name on every signed-in
-# page: IMAGE_TAG, trimmed, read per render rather than at import. Empty when
-# unset or blank (a local run), which renders nothing where /healthz would
-# say "unknown".
 templates.env.globals["app_version"] = lambda: os.environ.get("IMAGE_TAG", "").strip()
 templates.env.filters["work_arrangement"] = listing_work_arrangement
 
 
 def utc_time(moment: datetime, fmt: str = "%-d %b %Y, %H:%M") -> str:
-    """`moment` in UTC, labelled so. Every writer stores UTC already; this
-    converts anyway, so an offset written some other way can't show a wrong
-    time under a UTC label."""
+    """`moment` in UTC, labelled so."""
     return f"{moment.astimezone(UTC).strftime(fmt)} UTC"
 
 
 templates.env.filters["utc_time"] = utc_time
 templates.env.filters["days_left"] = lambda day: (day - date.today()).days
 templates.env.filters["web_link"] = web_link
-# Computed per card at render time, against the profile as it is now — see
-# _job.html, which flags a card whose stored score has since gone stale.
+# Against the profile as it is now; _job.html flags a stale stored score.
 templates.env.globals["score_breakdown"] = breakdown
 
 templates.env.globals["form_at"] = forms.form_at
@@ -72,7 +61,6 @@ templates.env.finalize = lambda value: "" if value is None else value
 public = APIRouter()
 router = APIRouter()
 
-# What a page says once after a save, by the name the redirect's cookie carries.
 NOTICES = {
     "saved": "Saved.",
     "deleted": "Deleted.",
@@ -83,8 +71,7 @@ NOTICE_COOKIE = "career_notice"
 
 
 def _done(path: str, notice: str = "saved") -> Response:
-    """Back to the page, which says so once. A cookie, not a query parameter: a
-    reload would say "Saved" again while dropping something typed since."""
+    """Back to the page, which says so once: a cookie, so a reload doesn't repeat it."""
     response = RedirectResponse(path, status_code=status.HTTP_303_SEE_OTHER)
     response.set_cookie(
         NOTICE_COOKIE, notice, max_age=60, httponly=True, samesite="lax", secure=True
@@ -110,15 +97,7 @@ def signed_in(request: Request) -> bool:
 
 @public.get("/manifest.json", include_in_schema=False)
 def manifest() -> JSONResponse:
-    """What lets Android Chrome install this as an app, built by appkit:
-    opened on the home page, with `id` pinned to `/`.
-
-    Public, as are the icons under /static: a fresh install starts on the
-    login page, before any cookie exists. The icons are PNGs rendered by
-    scripts/render-icons.py, because Android builds the installed app from a
-    raster icon; the maskable one keeps its glyph inside the middle 80% the
-    launcher may crop to.
-    """
+    """The manifest that lets Android Chrome install this. Public, like /static's icons."""
     return JSONResponse(
         app_manifest.build(
             name="career",
@@ -130,9 +109,7 @@ def manifest() -> JSONResponse:
 
 
 def _csrf_refusal(request: Request) -> str:
-    """Why the login form was refused. No cookie at all means the browser won't
-    keep it (cookies blocked, or plain http on a host other than localhost,
-    where a `Secure` cookie is dropped), and "try again" would fail the same way."""
+    """Why the login form was refused. No cookie at all means the browser won't keep one."""
     if request.cookies.get(csrf.COOKIE_NAME):
         return "That form had expired. Try again."
     return "Signing in needs cookies, over https or on localhost."
@@ -147,8 +124,7 @@ def login_form(request: Request) -> Any:
 def login(
     request: Request, passcode: str = Form(default=""), csrf_token: str = Form(default="")
 ) -> Any:
-    # Before the passcode, so a forged post can't even try one. The re-render
-    # carries a fresh token, so a retry works (appkit.csrf: two tabs, one cookie).
+    # Before the passcode, so a forged post can't even try one.
     if not csrf.valid(request, csrf_token):
         return templates.TemplateResponse(
             request,
@@ -157,8 +133,7 @@ def login(
             status_code=status.HTTP_403_FORBIDDEN,
         )
     if not deps.check_passcode(passcode):
-        # No detail about *why*. "Wrong passcode" and "no passcode
-        # configured" are the same message to whoever is typing.
+        # Wrong and unconfigured passcodes get the same message.
         return templates.TemplateResponse(
             request,
             "login.html",
@@ -260,12 +235,7 @@ def preferences_page(request: Request) -> Any:
 def _save_and_rescore(
     path: str, change: Callable[[Profile], Profile], notice: str = "saved"
 ) -> Response:
-    """Save the profile, then score the stored jobs against it.
-
-    Two documents, so the second write can fail with the first done. The
-    profile is what was typed and it is saved, so that is what the page says,
-    with what is out of date: the next save or pipeline run scores them again.
-    """
+    """Save the profile, then rescore the jobs; the second write can fail alone."""
     store.update_profile(change)
     try:
         rescore()
@@ -277,8 +247,7 @@ def _save_and_rescore(
 
 @router.post("/profile/skills")
 def update_skills(posted: Posted) -> Any:
-    """Every skill list at once, so adding to one can't drop what was typed in
-    another."""
+    """Every skill list at once, so adding to one can't drop what was typed in another."""
 
     def change(p: Profile) -> Profile:
         marks = forms.marks(p.roles)
@@ -316,8 +285,7 @@ def update_preferences(posted: Posted) -> Any:
 
 
 def _edit_lost(what: str, form: str | None) -> InvalidInput:
-    """An edit to an entry that isn't as the page showed it. Given back on the
-    form that adds one: on the changed entry's own, saving would overwrite it."""
+    """An edit to an entry that has changed since; given back on the add form, not its own."""
     return InvalidInput(
         f"That {what} was changed or deleted after this page was opened, so your edit wasn't "
         f"saved. What you typed is here: copy it across, or add it as a new {what}.",
@@ -337,7 +305,6 @@ def _delete_lost(what: str) -> InvalidInput:
 
 @router.post("/profile/roles")
 def add_role(posted: Posted) -> Any:
-    # A new role starts with no skills; they're added on the skills page.
     role = forms.role(posted)
     store.update_profile(lambda p: p.with_role(role))
     return _done("/profile/roles")
@@ -348,13 +315,11 @@ def update_role(mark: str, posted: Posted) -> Any:
     def change(p: Profile) -> Profile:
         index = forms.position(p.roles, mark)
         if index is None:
-            # Save pressed twice: the first one did it.
             with suppress(InvalidInput):
                 if forms.role(posted) in [replace(r, skills=()) for r in p.roles]:
                     return p
             raise _edit_lost("role", "/profile/roles")
-        # Skills aren't on this form (they're edited on the skills page), so
-        # carry the role's existing ones over rather than clearing them.
+        # Skills are edited on the skills page, so keep the role's existing ones.
         return p.with_role_at(index, replace(forms.role(posted), skills=p.roles[index].skills))
 
     store.update_profile(change)
@@ -369,7 +334,6 @@ def delete_role(mark: str) -> Any:
             raise _delete_lost("role")
         return p.without_role_at(index)
 
-    # Its skills go with it, which changes how the jobs score.
     return _save_and_rescore("/profile/roles", change, "deleted")
 
 
@@ -422,17 +386,12 @@ def jobs_page(
 ) -> Any:
     profile, _ = store.load_profile()
     jobs, _ = store.load_jobs()
-    # The job just moved, to say where it went and offer to undo it. Read from
-    # the document, so a reload never claims something that isn't so.
+    # Read from the document, so a reload never claims a move that didn't happen.
     moved = jobs.listing((moved_source, moved_id))
     if moved is not None and (moved.status == moved_from or moved_from not in LISTING_STATUSES):
         moved = None
     listings = [listing for listing in jobs.listings if listing.status == status_filter]
-    # A listing a job preference excluded outright stays in the cache (the
-    # preference may change, and it's re-scored every run) but isn't worth
-    # reviewing — hide it from the "new" queue, and say how many were hidden,
-    # unless show_excluded asks to see them anyway (e.g. to check a
-    # preference isn't filtering out more than intended).
+    # Excluded listings stay cached (preferences change) but are hidden from "new".
     excluded = 0
     if status_filter == "new":
         excluded = sum(1 for listing in listings if is_excluded(listing))
@@ -460,9 +419,7 @@ def jobs_page(
 
 @router.post("/jobs/status")
 def update_job_status(posted: Posted) -> Any:
-    """Move a job, and go back to the tab it was moved from. The job is named in
-    the form, not the address: the sources choose the ids, and one with a slash
-    in it made an address that matched no route."""
+    """Move a job and go back to its tab. Named in the form: ids may hold a slash."""
     key = (posted.get("source", ""), posted.get("external_id", ""))
     new_status = posted.get("new_status", "")
     tab = _jobs_tab(posted)
@@ -506,8 +463,7 @@ def _jobs_tab(posted: Mapping[str, str]) -> dict[str, str]:
 
 @router.post("/jobs/refresh")
 def refresh_jobs() -> Any:
-    """The manual escape hatch: run the same pipeline the scheduled job runs,
-    minus the slow advancement-guidance step (see run_pipeline)."""
+    """Run the scheduled pipeline now, minus the slow advancement-guidance step."""
     run_pipeline(with_guidance=False)
     return RedirectResponse("/jobs", status_code=status.HTTP_303_SEE_OTHER)
 
@@ -586,8 +542,7 @@ def refused_page(
     part: str = "",
     form: str | None = None,
 ) -> Response:
-    """The page a refused form was on, with `message` beside the form and what
-    was typed still in it."""
+    """The page a refused form was on, with `message` beside it and what was typed kept."""
     back = section(request.url.path)
     if form is None:
         # Only the profile's forms have anything typed in them to sit beside.

@@ -1,17 +1,4 @@
-"""Rule-based relevance scoring: how well a listing fits the stored profile.
-
-Deliberately not an LLM call — this runs over every fetched listing (a few
-hundred a day across three sources), and a per-listing model call would be
-the slowest and most expensive part of the pipeline for a score that a plain
-token overlap gets close enough to for sorting a review queue. See
-advancement.py for the one place an LLM call *is* worth it: synthesizing
-career guidance is a reasoning task a token count cannot do.
-
-`score()` is deliberately a plain function rather than a class implementing
-some `Matcher` interface: there is exactly one implementation, and a seam
-worth naming only becomes worth building the day a second one (an
-LLM-scoring matcher, say) actually gets written.
-"""
+"""Rule-based relevance scoring: token overlap, not an LLM call per listing."""
 
 from __future__ import annotations
 
@@ -33,14 +20,7 @@ _ON_SITE_RE = re.compile(r"\bon[\s-]?site\b|\boffice[\s-]based\b|\bin[\s-]office
 
 
 def tokenize(text: str) -> set[str]:
-    """Lowercased word tokens, e.g. "Python" -> "python", "Node.js" -> "node.js".
-
-    A trailing "." is stripped after matching rather than excluded from the
-    character class: the class has to include "." to keep "Node.js" and
-    "C++"/"C#"-style names intact, but that same inclusion glues a sentence's
-    closing period onto its last word ("Python." as one token) unless it is
-    peeled back off afterwards.
-    """
+    """Lowercased word tokens ("Node.js" -> "node.js"), less a sentence's closing "."."""
     return {token.rstrip(".") for token in _WORD_RE.findall(text.lower())}
 
 
@@ -53,11 +33,8 @@ _SKILL_WITH_ABBREVIATION_RE = re.compile(r"^(?P<name>.*?)\s*\((?P<short>[^()]*)\
 
 
 def _skill_words(text: str) -> list[str]:
-    """`tokenize`'s words, in order, less filler words and with a trailing
-    plural "s" dropped — so "Containers" matches a listing that says
-    "container". Applied to the skill and the listing alike, so the "s" only
-    has to be dropped consistently, not correctly ("kubernetes" ->
-    "kubernete" on both sides)."""
+    """`tokenize`'s words, in order, less filler words and a trailing plural "s",
+    dropped the same way on both sides."""
     words = (word.rstrip(".") for word in _WORD_RE.findall(text.lower()))
     return [
         w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
@@ -69,18 +46,12 @@ def _skill_words(text: str) -> list[str]:
 def skill_matcher(listing_text: str) -> Callable[[str], bool]:
     """A predicate for whether a skill is mentioned in `listing_text`.
 
-    A skill matches as a phrase — its words together and in order, filler
-    words aside — not as a bag of words: "Team Leadership" mustn't match a
-    listing that says "team" in one sentence and "leadership" in another,
-    and "Platform as a Service" mustn't match every advert with a platform
-    and a service in it. A skill written with an abbreviation in brackets
-    matches on either form — "Infrastructure as Code (IaC)" on
-    "infrastructure as code" or on "IaC" — since a listing rarely spells
-    out both. Listing text is tokenised once, here, rather than per skill.
+    As a phrase, not a bag of words: "Team Leadership" mustn't match "team"
+    and "leadership" in different sentences. A bracketed abbreviation matches
+    on either form.
     """
     words = _skill_words(listing_text)
-    # Every run of up to the longest phrase worth checking, as a set of
-    # tuples: a skill's lookup is then one membership test per form.
+    # Every run of up to `longest` words, so each skill is one membership test.
     longest = 8
     phrases = {
         tuple(words[i : i + n]) for n in range(1, longest + 1) for i in range(len(words) - n + 1)
@@ -94,9 +65,8 @@ def skill_matcher(listing_text: str) -> Callable[[str], bool]:
     return mentions
 
 
-# Words that say how senior a role is, not what it is. Left out of title
-# matching, so "Senior DevOps Engineer" matches a wanted "DevOps Engineer"
-# (and "Lead Engineer" doesn't match a held "Lead Consultant" on "lead").
+# Seniority words, left out of title matching so "Senior DevOps Engineer"
+# matches a wanted "DevOps Engineer".
 _SENIORITY_WORDS = frozenset(
     {
         "senior", "sr", "junior", "jr", "lead", "principal", "staff", "head",
@@ -111,12 +81,7 @@ def _title_words(title: str) -> set[str]:
 
 
 def _matching_title(listing_title: str, titles: tuple[str, ...]) -> str | None:
-    """The first of `titles` whose every word appears in `listing_title`.
-
-    Every word, not any: "DevOps Engineer" must not match "Database
-    Engineer" on "engineer" alone. Word order and extra words in the listing
-    don't matter ("Engineer, DevOps", "DevOps Engineer (Azure)").
-    """
+    """The first of `titles` whose every word appears in `listing_title`, in any order."""
     listing_words = tokenize(listing_title)
     for title in titles:
         words = _title_words(title)
@@ -126,14 +91,10 @@ def _matching_title(listing_title: str, titles: tuple[str, ...]) -> str | None:
 
 
 def work_arrangement(listing: JobListing) -> str | None:
-    """The listing's work arrangement — "remote", "hybrid" or "onsite" — or
-    None when it doesn't say.
+    """The listing's work arrangement ("remote", "hybrid" or "onsite"), or None.
 
-    Read from the location, title and description together — a board's
-    location is usually just a town, so "remote"/"hybrid" is mostly in the
-    description, if anywhere. "Fully remote" wins outright, then
-    any mention of hybrid (a role "hybrid, two days on-site" is hybrid, not
-    on-site), then an explicit "not remote", then remote, then on-site.
+    Mostly from the description: "fully remote" wins, then hybrid, then "not
+    remote", then remote, then on-site.
     """
     text = f"{listing.location} {listing.title} {listing.description}".lower()
     if _FULLY_REMOTE_RE.search(text):
@@ -149,9 +110,7 @@ def work_arrangement(listing: JobListing) -> str | None:
     return None
 
 
-# The three parts of a score, and what each is worth at most. The total is
-# capped at 100, so a perfect title and skills match leaves no room for the
-# location bonus to count.
+# What each part of a score is worth at most; the total is capped at 100.
 TITLE_POINTS = 60.0
 SKILL_POINTS = 40.0
 LOCATION_POINTS = 10.0
@@ -159,12 +118,7 @@ LOCATION_POINTS = 10.0
 
 @dataclass(frozen=True)
 class Check:
-    """One job preference applied to one listing.
-
-    `status` is "pass", "fail" (the listing is excluded) or "unknown" (the
-    listing doesn't say, so it isn't excluded). `reason` is the exclusion
-    reason `score` records when this is the check that failed.
-    """
+    """One job preference applied to one listing: "pass", "fail" or "unknown" (not excluded)."""
 
     name: str
     status: str
@@ -174,10 +128,7 @@ class Check:
 
 @dataclass(frozen=True)
 class Breakdown:
-    """Everything `score` weighed for one listing: each preference check, and
-    the points from each signal. `score` is derived from this, so what the
-    Jobs page shows as the breakdown is always exactly what produced the
-    score."""
+    """Everything `score` weighed for one listing, which the Jobs page shows as is."""
 
     checks: tuple[Check, ...]
     matched_title: str | None
@@ -202,36 +153,11 @@ class Breakdown:
 def score(listing: JobListing, profile: Profile) -> tuple[float, tuple[str, ...]]:
     """A 0-100 relevance score for `listing` against `profile`, with reasons.
 
-    `profile.preferences` (see model.JobPreferences) is consulted first and
-    can zero the score outright — a title that isn't one of the roles you
-    want, an excluded company, a listing mentioning
-    none of `required_keywords`, a listing worked differently from
-    `work_arrangement` (see below), a salary below `min_salary`, or a listing further from
-    `home_location` than `max_distance_miles` are all treated as a hard "not
-    interested" rather than a signal to weigh against the rest. Salary and
-    distance only exclude when they're actually known for that listing —
-    most sources don't state a salary, and most locations aren't in
-    distance.py's small gazetteer, and "can't tell" must not read the same
-    as "too far" or "not enough". A location naming a country or major city
-    outside the UK (distance.OUTSIDE_UK) counts as known-too-far.
-
-    `work_arrangement` is the exception to "can't tell isn't excluded" in
-    one direction only: "remote" needs a listing that says it's remote (as
-    the remote-only checkbox it replaced always did), while "hybrid" excludes
-    only a listing that says it's on-site — most don't say either way.
-
-    Which jobs are wanted comes from the job preferences alone, never from
-    the roles the profile records: the title check is against
-    `desired_titles` only, and needs *every* word of one of them (seniority
-    words aside) in the listing's title — see `_matching_title`. With no
-    desired titles set there's no title check, and no title points. Past
-    the exclusions, three signals:
-
-    - The title match itself (a flat 60 points)
-    - What fraction of the profile's skills appear in the listing's title or
-      description? (up to 40 points, proportional)
-    - Does the listing's location match one of `desired_locations`? (a flat
-      10-point bonus, capped so the total never exceeds 100)
+    A failed preference zeroes it. Salary and distance only exclude when known
+    for the listing: "can't tell" isn't "too far". "remote" needs a listing that
+    says so; "hybrid" only excludes one that says on-site. Past the exclusions:
+    the title match (60), the share of skills mentioned (up to 40), and a
+    desired location (10).
     """
     result = breakdown(listing, profile)
     if result.failed is not None:
@@ -248,10 +174,7 @@ def score(listing: JobListing, profile: Profile) -> tuple[float, tuple[str, ...]
 
 
 def breakdown(listing: JobListing, profile: Profile) -> Breakdown:
-    """Every check and every signal `score` uses, without stopping at the
-    first exclusion — so a listing that fails one preference still shows how
-    it does against the rest. Checks are in `score`'s order: the first that
-    fails is the reason recorded."""
+    """Every check and signal `score` uses, without stopping at the first exclusion."""
     prefs = profile.preferences.usable()
     checks: list[Check] = []
 
@@ -389,8 +312,7 @@ def _distance_check(
                 f"further than the {max_miles:.0f} you want",
             )
         return Check("Distance", "pass", f"about {miles:.0f} miles from {home}")
-    # Only against a UK home — "outside the UK" says nothing about how far a
-    # listing is from a home the gazetteer can't place.
+    # Only against a UK home the gazetteer can place.
     if find_place_outside_uk(listing.location) is not None and find_known_place(home):
         return Check(
             "Distance",
@@ -403,8 +325,7 @@ def _distance_check(
 
 
 def is_excluded(listing: JobListing) -> bool:
-    """Whether `score` excluded this listing outright, by its own convention:
-    an exclusion zeroes the score and gives one reason, prefixed "excluded:"."""
+    """Whether `score` excluded this listing outright: a zero score and an "excluded:" reason."""
     return listing.match_score == 0.0 and any(
         reason.startswith("excluded:") for reason in listing.match_reasons
     )
