@@ -8,11 +8,11 @@ locals {
 
   names = {
     container_app          = substr("ca-${local.name_suffix}", 0, 32)
-    key_vault              = substr("kv-${local.name_suffix}", 0, 24)
     resource_group         = substr("rg-${local.name_suffix}", 0, 90)
     user_assigned_identity = substr("uai-${local.name_suffix}", 0, 128)
 
-    # Storage account names are global, and "stcareerdev" was taken.
+    # Both names are global across every tenant.
+    key_vault       = substr("kv-${local.name_suffix}-${local.name_unique}", 0, 24)
     storage_account = substr("st${var.project_name}${var.environment}${local.name_unique}", 0, 24)
 
     # The workload suffix is how the job-failure alert finds a job.
