@@ -5,8 +5,6 @@ resource "azurerm_container_app_custom_domain" "career" {
   name             = local.custom_domain
   container_app_id = azurerm_container_app.this.id
 
-  depends_on = [azurerm_container_app_environment_managed_certificate.career]
-
   lifecycle {
     ignore_changes = [certificate_binding_type, container_app_environment_certificate_id]
   }
@@ -20,4 +18,7 @@ resource "azurerm_container_app_environment_managed_certificate" "career" {
   domain_control_validation    = "CNAME"
 
   tags = local.tags
+
+  # Azure needs the hostname registered on an app before it issues the certificate.
+  depends_on = [azurerm_container_app_custom_domain.career]
 }
