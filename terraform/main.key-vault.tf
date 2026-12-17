@@ -15,7 +15,7 @@ resource "azurerm_key_vault" "this" {
 
   rbac_authorization_enabled = true
 
-  # Off, so destroy removes the vault rather than leaving its name soft-deleted.
+  # Off, so once unlocked a destroyed vault can be purged and its name reused.
   purge_protection_enabled   = false
   soft_delete_retention_days = 7
 
@@ -23,6 +23,14 @@ resource "azurerm_key_vault" "this" {
   public_network_access_enabled = true
 
   tags = local.tags
+}
+
+# Stops a portal or CLI delete. It also blocks removing the role assignments below.
+resource "azurerm_management_lock" "key_vault" {
+  name       = "lock-${azurerm_key_vault.this.name}"
+  scope      = azurerm_key_vault.this.id
+  lock_level = "CanNotDelete"
+  notes      = "The app can't start without the passcode in here. Remove with github-repos' manual-remove-lock."
 }
 
 resource "azurerm_role_assignment" "identity_secrets_user" {
