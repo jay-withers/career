@@ -20,7 +20,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable
 
 
-FROM ghcr.io/jay-withers/dev-containers/python-app:v0.25.104@sha256:e1d73c424ecfd4884ade5732973a4aaca1b92d6e7ed55b87b7e56de8ed7f0fe2
+FROM ghcr.io/jay-withers/dev-containers/python-app:v0.25.105@sha256:5d6fe34535ec65c0e8bf985a98276800492a7079f050b460888214bd52d3f72e
 
 # Links the package to this repo, which is what lets GITHUB_TOKEN push to it.
 LABEL org.opencontainers.image.source="https://github.com/jay-withers/career"
