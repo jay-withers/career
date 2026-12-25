@@ -1,4 +1,5 @@
-"""`make run` serves on PORT, so a second worktree's app can run beside the first.
+"""`make run` serves on PORT, so a second worktree's app can run beside the first, and
+`make secrets` names every secret the app reads.
 
 Checked with `make -n`, which prints the recipe without running it.
 """
@@ -17,7 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 pytestmark = pytest.mark.skipif(shutil.which("make") is None, reason="needs make")
 
 
-def _run_recipe(*args: str, port_env: str | None = None) -> str:
+def _run_recipe(*args: str, port_env: str | None = None, target: str = "run") -> str:
     # Drop what a parent `make test` passes down, so only these args count.
     env = {
         k: v for k, v in os.environ.items() if k not in {"PORT", "MAKEFLAGS", "MFLAGS", "MAKELEVEL"}
@@ -25,7 +26,7 @@ def _run_recipe(*args: str, port_env: str | None = None) -> str:
     if port_env is not None:
         env["PORT"] = port_env
     result = subprocess.run(
-        ["make", "-n", "run", *args],
+        ["make", "-n", target, *args],
         cwd=ROOT,
         env=env,
         capture_output=True,
@@ -50,3 +51,9 @@ def test_run_serves_on_a_port_from_the_environment() -> None:
 def test_an_empty_port_falls_back_to_8000() -> None:
     assert '--port "8000"' in _run_recipe("PORT=")
     assert '--port "8000"' in _run_recipe(port_env="")
+
+
+def test_secrets_says_how_to_store_the_mcp_token() -> None:
+    (line,) = [line for line in _run_recipe(target="secrets").splitlines() if "MCP-TOKEN" in line]
+    assert "az keyvault secret set --vault-name" in line
+    assert "--name MCP-TOKEN --value <mcp-token>" in line

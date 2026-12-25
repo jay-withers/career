@@ -34,6 +34,9 @@ and `CLAUDE.md` for the full design reasoning.
   (`career digest`) emails the week's new matches through Resend. It reads
   the cache the pipeline wrote and fetches nothing. Without `RESEND-API-KEY`
   and `DIGEST-TO` in Key Vault it skips the send.
+- **Asking Claude**: `/mcp` lets a Claude app read the profile, the jobs and the
+  insights, and change nothing (see
+  [Asking Claude about your career](#asking-claude-about-your-career)).
 
 It's served at `career.jaywithers.uk`, an Azure-managed certificate on a
 custom domain whose DNS records live in
@@ -170,6 +173,58 @@ Put it back with `az storage blob upload --auth-mode login --overwrite` into
 the `profile` container (`make show` reads it), or into a new storage account
 after a rebuild.
 
+## Asking Claude about your career
+
+`/mcp` is a read-only [MCP](https://modelcontextprotocol.io) server, so a Claude
+app can answer "which new jobs are hybrid and near home?" or "what should I learn
+next?" from the app. It is off until you give it a token.
+
+| Tool | Returns |
+| --- | --- |
+| `career_profile` | Roles with their skills, certifications, skills not tied to a role, and the job preferences |
+| `job_listings` | Jobs best match first, new ones unless another status is asked for, optionally by board, date first seen, minimum score or a word in the advert. Each with its link, how it is worked and how far it is from home, but not the advert. Also how many jobs have each status and when the pipeline last ran |
+| `job_listing` | One job's advert, and how it scores against the profile now: each preference checked, distance included, and the skills it mentions and misses |
+| `market_insights` | What the Insights page shows: your most in-demand skills, the most common titles and the advancement guidance |
+
+**Everything stored is readable** except each listing's raw payload, the job
+board's own copy of the advert the listing already carries, and what a tool
+returns goes to Claude. Never sent: secrets, the passcode, this token and the API
+keys. As on the Jobs page, new jobs your preferences exclude are left out unless
+asked for, and a link is sent only if it is a website. Long lists come a page at
+a time, and a cut answer says how to get the rest.
+
+To set it up:
+
+1. Make a long random token (`openssl rand -hex 32`) and keep it in your
+   password manager.
+2. Store it with the `MCP-TOKEN` command `make secrets` prints.
+3. Start a new revision, so the app reads it:
+
+   ```bash
+   az containerapp update --resource-group rg-career-dev --name ca-career-dev \
+     --set-env-vars "MCP_TOKEN_CHANGED=$(date +%s)"
+   ```
+
+4. In claude.ai, add a custom connector with the URL
+   `https://career.jaywithers.uk/mcp` and the token as its API key, which
+   claude.ai sends as `Authorization: Bearer <token>`.
+
+The token opens `/mcp` only, never the pages, and the passcode doesn't open
+`/mcp`. Without the right one it answers 401; with none set up, 404; and 503 when
+the secret can't be read.
+
+**The app keeps what it read** until its replica stops, the finding that there
+was no token included, which is why step 3 doesn't wait for it to scale to zero.
+
+To change the token, store a new one as in step 2, repeat step 3, then give the
+connector in claude.ai the new one. To turn `/mcp` off, disable the secret and
+repeat step 3: it then answers 503.
+
+```bash
+az keyvault secret set-attributes --name MCP-TOKEN --enabled false \
+  --vault-name "$(terraform -chdir=terraform output -raw key_vault_name)"
+```
+
 ## CI/CD
 
 Every workflow calls a shared one in
@@ -202,6 +257,7 @@ src/career/
   advancement.py  # the one LLM call in the app: career-advancement gap analysis
   pipeline.py     # orchestrates fetch → match → insights → advancement → save
   digest.py       # the weekly email of new matches, through Resend
+  mcp.py          # the read-only MCP server at /mcp: what Claude can read, and how
   distance.py     # straight-line distance from home, from a small UK gazetteer
   selfcheck.py    # the post-deploy check: settings, secrets and storage
   telemetry.py    # Application Insights, configured at start-up and flushed before exit
