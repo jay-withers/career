@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date
 from typing import Annotated, Any, Literal
@@ -182,18 +181,20 @@ def job_listings(
         key=lambda listing: listing.match_score,
         reverse=True,
     )
-    home = profile.preferences.usable().home_location
-    return to_json(
-        paged(
-            limit,
-            offset,
-            {"listings": [_sent(listing, home, _CARD) for listing in shown]},
-            SENT,
-            last_updated=jobs.insights.generated_at if jobs.insights else None,
-            by_status=dict(Counter(listing.status for listing in jobs.listings)),
-            excluded_not_shown=len(matching) - len(shown),
-        )
+    page = paged(
+        limit,
+        offset,
+        {"listings": shown},
+        _CARD,
+        last_updated=jobs.insights.generated_at if jobs.insights else None,
+        by_status=dict(Counter(listing.status for listing in jobs.listings)),
+        excluded_not_shown=len(matching) - len(shown),
     )
+    # Only for the page sent: reading every advert for its work arrangement is most of a call.
+    home = profile.preferences.usable().home_location
+    for card, listing in zip(page["listings"], shown[offset : offset + limit], strict=True):
+        card.update(_worked_out(listing, home))
+    return to_json(page)
 
 
 def job_listing(
@@ -211,9 +212,10 @@ def job_listing(
     if listing is None:
         raise ToolError("No job with that source and external_id. job_listings gives them.")
     profile, _etag = store.load_profile()
+    home = profile.preferences.usable().home_location
     return to_json(
         {
-            "listing": _sent(listing, profile.preferences.usable().home_location, SENT),
+            "listing": {**record(listing, SENT), **_worked_out(listing, home)},
             "score_breakdown": record(breakdown(listing, profile), SENT),
         }
     )
@@ -232,11 +234,11 @@ def market_insights() -> str:
 TOOLS = (career_profile, job_listings, job_listing, market_insights)
 
 
-def _sent(listing: JobListing, home: str, sent: Mapping[type, Sequence[str]]) -> dict[str, Any]:
-    """`listing` with only a website for its link, and what the Jobs page works out about it."""
+def _worked_out(listing: JobListing, home: str) -> dict[str, Any]:
+    """What the Jobs page works out about `listing`, and its link only if that is a website."""
     miles = distance_miles(home, listing.location)
     return {
-        **record(replace(listing, url=web_link(listing.url)), sent),
+        "url": web_link(listing.url),
         "work_arrangement": work_arrangement(listing),
         "miles_from_home": None if miles is None else round(miles),
         "excluded": is_excluded(listing),
