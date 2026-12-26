@@ -5,7 +5,7 @@ description = "Career profile, job-opportunity aggregation and market/advancemen
 requires-python = ">=3.12"
 
 dependencies = [
-  "appkit[azure,backup,web]",
+  "appkit[azure,backup,mcp,web]",
   "pydantic>=2.9",
   "pydantic-settings>=2.5",
   "python-dotenv>=1.0",
@@ -43,7 +43,7 @@ build-backend = "hatchling.build"
 
 # A uv git source, not a direct reference: Renovate only bumps the former.
 [tool.uv.sources]
-appkit = { git = "https://github.com/jay-withers/appkit", tag = "v0.9.7" }
+appkit = { git = "https://github.com/jay-withers/appkit", tag = "v0.10.0" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/career"]

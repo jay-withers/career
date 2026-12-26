@@ -52,6 +52,10 @@ vault exists:
   address the Friday digest goes to (see `src/career/digest.py`). Without
   both the digest job runs and sends nothing. The address is a secret only
   to keep it out of this public repository.
+- `MCP-TOKEN` — optional; the bearer token for the read-only MCP server at
+  `/mcp`, which answers 404 without it (see the repo README's
+  [Asking Claude about your career](../README.md#asking-claude-about-your-career)).
+  The app's identity reads every secret in the vault, so it needs no grant.
 - `R2-ACCESS-KEY-ID`, `R2-SECRET-ACCESS-KEY` and `BACKUP-AGE-DRILL-KEY` —
   required by the backup job, whose selfcheck fails the deploy without them
   (see the repo README's Backups section and `src/career/backup.py`)

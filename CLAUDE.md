@@ -31,7 +31,8 @@ account. That has two consequences that matter more here than in most:
   `src/career/api/deps.py` gates every page behind a shared passcode — the
   same trade `health` makes, and for the same reason: Container Apps'
   built-in Entra auth needs the `azapi` provider, which no repo in this
-  estate uses.
+  estate uses. `/mcp` has a bearer token of its own instead (see
+  [The MCP server](#the-mcp-server-what-claude-can-read)).
 
 ## App architecture
 
@@ -79,7 +80,9 @@ read), `appkit.manifest` (`/manifest.json`, opening on `/`), `appkit.passcode`
 (`api/deps.py` only names the cookie), `appkit.keyvault` (secret resolution:
 env → `.env` → Key Vault; `settings.py` keeps `Settings` and the cached
 wrappers the tests clear), `appkit.backup` and `appkit.selfcheck`
-(`backup.py` and `selfcheck.py` keep what is career's). It is pinned by tag in
+(`backup.py` and `selfcheck.py` keep what is career's) and `appkit.mcp` (the
+MCP server, its bearer-token gate and the paging; `mcp.py` keeps career's
+tools). It is pinned by tag in
 `pyproject.toml`'s `[tool.uv.sources]` (the builder image carries git). Fix a
 bug in those in appkit, with its regression test there; Renovate then raises
 the tag bump here, `uv lock` included. appkit's loggers
@@ -185,6 +188,28 @@ restoring.
 - **A rollback to a release from before the job** leaves the job running an
   image with no `backup` subcommand. It fails every night, and the
   job-failure alert says so, until a release with it deploys again.
+
+## The MCP server: what Claude can read
+
+`mcp.py` is four read-only tools on appkit's MCP server, which `api/main.py`
+serves at `/mcp` behind its own bearer token (`MCP-TOKEN`, optional: a 404 until
+it is set), outside the passcode-gated routers so neither credential opens the
+other's door. README's "Asking Claude about your career" covers setting it up.
+
+- **Records are sent by the names in `SENT`.** A new field or record type fails
+  `tests/test_mcp_records.py` until it is listed there or in that test's
+  `WITHHELD`.
+- **Everything stored is sent but each listing's `raw_payload`**, the board's own
+  copy of the advert the listing's fields already carry. Never sent: secrets, the
+  passcode, the token or the API keys.
+- **The tools show what the pages show**: roles and certifications in the pages'
+  order (`forms.newest_first`), links through `web_link`, the new jobs the
+  preferences exclude left out unless asked for, and each job's work
+  arrangement, miles from home and score breakdown against the profile now.
+- `job_listings` sends cards without the advert's text, which `job_listing`
+  sends one job at a time: a page of whole adverts would be most of a reply.
+- `optional_secret` caches, the finding that there is no token included, so a
+  new token needs a new revision.
 
 ## Terraform layout
 
@@ -355,4 +380,12 @@ Changes considered and declined, one line each: what, why not, and what
 would change the answer. Reviews read this first, so they don't propose
 them again.
 
-- None yet.
+- `/mcp` is read-only: no tool writes (`test_no_tool_writes`), and appkit marks
+  every tool read-only. The owner chose that; moving a job or editing the
+  profile from Claude would need write tools, and the owner asking for them.
+- `/mcp` is POST only, with no server stream: an open one would stop the app
+  scaling to zero.
+- `/mcp` has the SDK's DNS-rebinding protection off (appkit's choice): it guards
+  an unauthenticated server on localhost, every request here needs a token no
+  browser holds, and a host list would have to track both the custom domain and
+  the default FQDN.

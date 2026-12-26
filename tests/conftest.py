@@ -23,6 +23,7 @@ def fake_secrets(monkeypatch: pytest.MonkeyPatch, tmp_path) -> Iterator[None]:
     monkeypatch.delenv("GOOGLE_JOBS_MONTHLY_SEARCHES", raising=False)
     monkeypatch.delenv("GOOGLE_JOBS_SEARCHES_PER_RUN", raising=False)
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.delenv("MCP_TOKEN", raising=False)
     # Or a developer's own setting would ship spans from the suite.
     monkeypatch.delenv("APPLICATIONINSIGHTS_CONNECTION_STRING", raising=False)
     monkeypatch.setenv("LOCAL_PROFILE_PATH", str(tmp_path / "profile.json"))
