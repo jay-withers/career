@@ -197,7 +197,9 @@ To set it up:
 
 1. Make a long random token (`openssl rand -hex 32`) and keep it in your
    password manager.
-2. Store it with the `MCP-TOKEN` command `make secrets` prints.
+2. Store it with the `MCP-TOKEN` command `make secrets` prints: run it, paste
+   the token, then press Enter and Ctrl+D. It reads what you paste, so the token
+   stays out of your shell history.
 3. Start a new revision, so the app reads it:
 
    ```bash
