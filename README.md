@@ -149,8 +149,8 @@ is `backup_age_recipient` in `terraform/environments/dev.tfvars` (the same key
 as the other apps') and whose private half is kept offline. The other is a
 **drill key** in Key Vault (`BACKUP-AGE-DRILL-KEY`). After every upload the job
 downloads the copy, decrypts it with the drill key, checks it matches byte for
-byte and parses it as a `Profile`. Any failure fails the job, and the
-platform's job-failure alert fires.
+byte and parses it as a `Profile`. Any failure fails the job, which
+obsview shows as a failed run and the daily estate check reports.
 
 **Setup (once):** put the R2 token's two halves (an Account API token with
 **Object Read & Write** on `jw-app-backups` only; the other apps' works) in Key
