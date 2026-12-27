@@ -155,8 +155,8 @@ refuse a change that adds a problem, tolerating one already stored so a
 document never goes read-only. The deploy selfcheck runs appkit's round trip
 against the live profile (will this release drop a stored value?) and not the
 rules, which a deploy can't affect. The nightly backup judges the copied
-profile's rules and round trip, so a stored violation fires the job-failure
-alert.
+profile's rules and round trip, so a stored violation fails the job, which the
+daily estate check reports.
 
 - **A new rule should hold for the live profile**, or the backup fails nightly
   until the data is fixed.
@@ -187,7 +187,7 @@ restoring.
   that has the job, or its selfcheck fails the smoke test and rolls back.
 - **A rollback to a release from before the job** leaves the job running an
   image with no `backup` subcommand. It fails every night, and the
-  job-failure alert says so, until a release with it deploys again.
+  daily estate check says so, until a release with it deploys again.
 
 ## The MCP server: what Claude can read
 
