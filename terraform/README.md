@@ -142,7 +142,7 @@ No modules.
 
 | Name | Description |
 | ---- | ----------- |
-| <a name="output_ai_endpoint"></a> [ai\_endpoint](#output\_ai\_endpoint) | Endpoint of the Azure OpenAI account, for `make deploy` to set on the app and the pipeline job. |
+| <a name="output_ai_endpoint"></a> [ai\_endpoint](#output\_ai\_endpoint) | Endpoint of the Azure OpenAI account, for `make deploy` to set on the app and the pipeline and digest jobs. |
 | <a name="output_app_url"></a> [app\_url](#output\_app\_url) | The application's stable HTTPS URL. Bookmark this one; it survives deploys. |
 | <a name="output_backup_age_recipient"></a> [backup\_age\_recipient](#output\_backup\_age\_recipient) | The owner's age public key, which `make deploy` sets on the backup job. |
 | <a name="output_backup_bucket"></a> [backup\_bucket](#output\_backup\_bucket) | The backup job's R2 bucket, which `make deploy` sets on it alongside the image. |

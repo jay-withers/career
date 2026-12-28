@@ -66,6 +66,6 @@ output "jobs_container_url" {
 }
 
 output "ai_endpoint" {
-  description = "Endpoint of the Azure OpenAI account, for `make deploy` to set on the app and the pipeline job."
+  description = "Endpoint of the Azure OpenAI account, for `make deploy` to set on the app and the pipeline and digest jobs."
   value       = azurerm_cognitive_account.this.endpoint
 }

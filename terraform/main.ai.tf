@@ -9,8 +9,8 @@ resource "azurerm_cognitive_account" "this" {
   name                = local.names.ai_account
   resource_group_name = data.azurerm_resource_group.this.name
 
-  # North Europe, where the rest is, has no small model with EU-only processing.
-  location = "westeurope"
+  # Azure refuses new accounts in West Europe, the other region policy allows.
+  location = data.azurerm_resource_group.this.location
 
   kind     = "OpenAI"
   sku_name = "S0"
@@ -29,9 +29,10 @@ resource "azurerm_cognitive_deployment" "guidance" {
   cognitive_account_id = azurerm_cognitive_account.this.id
 
   model {
-    format  = "OpenAI"
-    name    = "gpt-6-luna"
-    version = "2026-09-22"
+    format = "OpenAI"
+    # The only small model North Europe offers with EU-only processing.
+    name    = "gpt-5.4-nano"
+    version = "2026-03-17"
   }
 
   sku {
