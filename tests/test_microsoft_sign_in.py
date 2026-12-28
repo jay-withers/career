@@ -174,8 +174,8 @@ def test_microsoft_being_unreachable_points_to_the_passcode(
 
 
 @pytest.fixture
-def hung_endpoint() -> Iterator[int]:
-    """An identity endpoint that takes the connection and never answers."""
+def hung_endpoint() -> Iterator[tuple[int, list[socket.socket]]]:
+    """An identity endpoint that never answers: its port, and the connections it has taken."""
     held: list[socket.socket] = []
     with socket.create_server(("127.0.0.1", 0)) as server:
 
@@ -188,7 +188,7 @@ def hung_endpoint() -> Iterator[int]:
 
         thread = threading.Thread(target=hold, daemon=True)
         thread.start()
-        yield server.getsockname()[1]
+        yield server.getsockname()[1], held
         server.shutdown(socket.SHUT_RDWR)
         thread.join()
     for connection in held:
@@ -197,10 +197,13 @@ def hung_endpoint() -> Iterator[int]:
 
 @pytest.mark.usefixtures("allowed")
 def test_a_hung_managed_identity_is_a_refusal_within_seconds(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch, hung_endpoint: int
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    hung_endpoint: tuple[int, list[socket.socket]],
 ) -> None:
+    port, tries = hung_endpoint
     monkeypatch.setenv("no_proxy", "127.0.0.1")
-    monkeypatch.setenv("IDENTITY_ENDPOINT", f"http://127.0.0.1:{hung_endpoint}/token")
+    monkeypatch.setenv("IDENTITY_ENDPOINT", f"http://127.0.0.1:{port}/token")
     monkeypatch.setenv("IDENTITY_HEADER", "header")
     monkeypatch.setenv("AZURE_CLIENT_ID", fake_microsoft.CLIENT)
     monkeypatch.setattr(settings_module, "SIGN_IN_TIMEOUT_SECONDS", 0.5)
@@ -208,8 +211,9 @@ def test_a_hung_managed_identity_is_a_refusal_within_seconds(
     fake_microsoft.forget_settings()
     began = time.monotonic()
     assert_refused(client, start(client), FAILED)
-    # Two tries at most, so 20 seconds at the real timeout.
-    assert time.monotonic() - began < 4 * 0.5 + 1
+    # Counted, as a slow machine stretches the time. The SDK's own timeouts are 300 seconds.
+    assert 1 <= len(tries) <= 2
+    assert time.monotonic() - began < 20
 
 
 def test_a_hung_managed_identity_refuses_within_twenty_seconds_when_deployed() -> None:
@@ -315,11 +319,33 @@ print([dict(span.attributes) for span in spans.get_finished_spans()])
 """
 
 
-def test_microsofts_code_stays_out_of_the_traces() -> None:
+# FastAPI's own tracing, which records requests whenever the instrumentation hasn't wrapped the app.
+TRACED_BY_FASTAPI = """
+from fastapi.testclient import TestClient
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+from career.api.main import app
+
+spans = InMemorySpanExporter()
+provider = TracerProvider()
+provider.add_span_processor(SimpleSpanProcessor(spans))
+trace.set_tracer_provider(provider)
+client = TestClient(app, base_url="https://testserver")
+client.get("/login?traced=yes")
+client.get("/login/microsoft/callback?code=the-code&state=the-state")
+print([dict(span.attributes) for span in spans.get_finished_spans()])
+"""
+
+
+@pytest.mark.parametrize("script", [TRACED, TRACED_BY_FASTAPI], ids=["instrumented", "fastapi"])
+def test_microsofts_code_stays_out_of_the_traces(script: str) -> None:
     """In its own process: the instrumentation reads what to leave out when it is imported."""
     connection = "InstrumentationKey=00000000-0000-0000-0000-000000000000"
     traced = subprocess.run(
-        [sys.executable, "-W", "ignore", "-c", TRACED],
+        [sys.executable, "-W", "ignore", "-c", script],
         env={**os.environ, "APPLICATIONINSIGHTS_CONNECTION_STRING": connection},
         capture_output=True,
         text=True,

@@ -156,7 +156,9 @@ README's "Signing in" covers setting it up. Keep these true:
 - **Bad configuration hides the button and never stops the app**, so the passcode
   is always a way in. An empty client ID is "off", not a mistake, and logs nothing.
 - **Microsoft's code stays out of the logs and traces**: uvicorn's access log is
-  off, and `telemetry.py` leaves the callback untraced.
+  off, and both `telemetry.py` and `create_app` leave the callback untraced:
+  FastAPI's own tracing, used when the instrumentation hasn't wrapped the app,
+  ignores the first.
 - **Object IDs are personal.** They come from GitHub environment variables, the
   Terraform output is sensitive, and `make deploy` silences az, which would print
   them into a public log.
