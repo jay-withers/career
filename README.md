@@ -203,8 +203,9 @@ To set it up, once, after the Terraform that adds the signing key is live:
 2. Run them in a shell signed in to Azure as yourself. The last one prints a
    `microsoft_client_id` line.
 3. Add that line to `terraform/environments/dev.tfvars` and merge it.
-4. Once cd-terraform has finished, run cd-publish with the live release's tag
-   (`make deployed-tag`). A Terraform change alone doesn't reach the app.
+4. Once cd-terraform has finished successfully, run cd-publish with the live
+   release's tag (`make deployed-tag`). A Terraform change alone doesn't reach
+   the app.
 5. Open <https://career.jaywithers.uk/login>, choose **Sign in with Microsoft**,
    and check you land on the home page.
 
@@ -218,26 +219,37 @@ variable github-repos sets.
    the emailed invitation; without a Microsoft account, they sign in with a code
    Microsoft emails them.
 2. Under **Enterprise applications → career → Users and groups**, add them.
-3. Copy the **Object ID** from their user page into this repo's `dev`
-   environment variable `TF_VAR_MICROSOFT_GUEST_OBJECT_IDS`, a JSON list:
-   `["<object id>", "<object id>"]`. Never commit it.
-4. Start a new cd-terraform run, then cd-publish with the live release's tag.
+3. Copy the **Object ID** from their user page. Run this, and paste the list
+   when it asks, as JSON on one line: `["<object id>", "<object id>"]`.
+
+   ```bash
+   gh secret set TF_VAR_MICROSOFT_GUEST_OBJECT_IDS --env dev --repo jay-withers/career
+   ```
+
+   It replaces the whole list and can't be read back, so give everyone's ID each
+   time, not just the new one. Never commit an ID or put it in a variable:
+   variables are printed in the public logs.
+4. Start a new cd-terraform run. Only once it has finished successfully, run
+   cd-publish with the live release's tag: started by hand, cd-publish doesn't
+   wait, and would deploy the old list.
 
 They see and can change everything here, as you can.
 
-**To remove someone**, take their ID out of that variable (`[]` when it is
-empty) and repeat step 4, which ends their session. Then remove them from **Users
-and groups**. If they know the passcode, change that too, which signs everyone
-out: run the `APP-PASSCODE` command `make secrets` prints, then start a new
-revision:
+**To remove someone**, set the secret again with everyone but them, and repeat
+step 4, which ends their session. If nobody is left, delete the secret instead:
+`gh secret delete TF_VAR_MICROSOFT_GUEST_OBJECT_IDS --env dev --repo jay-withers/career`.
+Then remove them from **Users and groups**. If they know the passcode, change
+that too, which signs everyone out: run the `APP-PASSCODE` command `make secrets`
+prints, then start a new revision:
 
 ```bash
 az containerapp update --resource-group rg-career-dev --name ca-career-dev \
   --set-env-vars "PASSCODE_CHANGED=$(date +%s)" --output none
 ```
 
-**To turn it off**, delete the `microsoft_client_id` line, merge, and run
-cd-publish as in step 4. The button goes, and everyone who used it is signed
+**To turn it off**, delete the `microsoft_client_id` line, merge, and once
+cd-terraform has finished successfully, run cd-publish with the live release's
+tag. The button goes, and everyone who used it is signed
 out. Then delete the app registration.
 
 If the button is missing, look in `make logs` for "microsoft sign-in is off",

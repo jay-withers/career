@@ -159,9 +159,11 @@ README's "Signing in" covers setting it up. Keep these true:
   off, and both `telemetry.py` and `create_app` leave the callback untraced:
   FastAPI's own tracing, used when the instrumentation hasn't wrapped the app,
   ignores the first.
-- **Object IDs are personal.** They come from GitHub environment variables, the
-  Terraform output is sensitive, and `make deploy` silences az, which would print
-  them into a public log.
+- **Object IDs are personal.** Guests' come from a `dev` environment secret, never a
+  variable, as Actions prints those in public logs. It reaches Terraform only while
+  every job calling `terraform-deploy.yml` passes `secrets: inherit`; without it the
+  list is silently empty. The Terraform output is sensitive, and `make deploy`
+  silences az, which would print them.
 - **The signing key is a container app secret from a `random_password`**, not in
   Key Vault: a Terraform-managed vault secret needs data-plane access just to
   plan, which the pipeline identity lacks.

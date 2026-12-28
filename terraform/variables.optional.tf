@@ -52,7 +52,7 @@ variable "microsoft_client_id" {
 }
 
 variable "microsoft_guest_object_ids" {
-  description = "Entra object IDs of the people who may sign in with Microsoft besides those in `key_vault_administrator_object_ids`. Not committed: CI reads it from the TF_VAR_MICROSOFT_GUEST_OBJECT_IDS variable, set by hand on the `dev` environment; a local plan needs TF_VAR_microsoft_guest_object_ids exported."
+  description = "Entra object IDs of the people who may sign in with Microsoft besides those in `key_vault_administrator_object_ids`. Not committed: CI reads it from the TF_VAR_MICROSOFT_GUEST_OBJECT_IDS secret, set by hand on the `dev` environment, never a variable, as those are printed in public logs; a local plan needs TF_VAR_microsoft_guest_object_ids exported."
   type        = list(string)
   default     = []
   sensitive   = true
