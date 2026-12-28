@@ -92,3 +92,8 @@ output "microsoft_sign_in_key_secret" {
 
   depends_on = [azurerm_container_app.this]
 }
+
+output "ai_endpoint" {
+  description = "Endpoint of the Azure OpenAI account, for `make deploy` to set on the app and the pipeline and digest jobs."
+  value       = azurerm_cognitive_account.this.endpoint
+}

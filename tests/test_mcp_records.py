@@ -135,7 +135,6 @@ def test_secrets_and_the_raw_payload_are_never_sent(client, monkeypatch):
     names = (
         "SERPAPI_API_KEY",
         "REED_API_KEY",
-        "DEEPSEEK_API_KEY",
         "RESEND_API_KEY",
         "DIGEST_TO",
         "R2_ACCESS_KEY_ID",

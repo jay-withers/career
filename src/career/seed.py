@@ -217,8 +217,7 @@ def synthetic_jobs(profile: Profile) -> JobsDocument:
         suggested_next_roles=("Staff Platform Engineer", "Engineering Manager, Platform"),
         rationale=(
             "Synthetic guidance for local development. The real pipeline replaces this "
-            "with a DeepSeek-generated analysis once DEEPSEEK_API_KEY is configured — see "
-            "advancement.py."
+            "with the model's own analysis once AI_ENDPOINT is set — see advancement.py."
         ),
     )
     return JobsDocument(listings=scored, insights=insights, guidance=guidance)

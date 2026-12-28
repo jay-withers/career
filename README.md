@@ -28,8 +28,8 @@ and `CLAUDE.md` for the full design reasoning.
   app stops at 200 a month, inside SerpApi's free 250.
 - **Insights**: `/insights` shows which of the profile's own skills are
   most in-demand across the cached listings, the most common titles seen,
-  and — when a DeepSeek API key is configured — an LLM-synthesized
-  advancement guidance: skill gaps and plausible next roles.
+  and advancement guidance (skill gaps and plausible next roles) written by
+  a small Azure OpenAI model in the app's own subscription.
 - **Weekly digest**: every Friday at 19:00 UTC, a second job
   (`career digest`) emails the week's new matches through Resend. It reads
   the cache the pipeline wrote and fetches nothing. Without `RESEND-API-KEY`
@@ -73,6 +73,14 @@ unset) and falls back to `.career-profile.json`/`.career-jobs.json` in the
 working directory when `PROFILE_CONTAINER_URL`/`JOBS_CONTAINER_URL` aren't
 set — see `.env.example`. It shows only the passcode: Microsoft sign-in needs
 the deployed app's managed identity, so it can't finish on a laptop.
+
+The advancement guidance is skipped unless `AI_ENDPOINT` is set. To try it
+locally, run `az login`, set `AI_ENDPOINT` in `.env` to what
+`terraform -chdir=terraform output -raw ai_endpoint` prints, and run
+`make pipeline-local`. There is no API key: your account needs the
+**Cognitive Services OpenAI User** role on the Azure OpenAI account, which
+Terraform gives only to the app. With `AZURE_KEYVAULT_TOKEN` set the step is
+skipped too, since that token only opens Key Vault.
 
 A fresh checkout's local profile and job cache are both empty. Run
 `make seed` to fill them with an invented Senior Platform Engineer profile

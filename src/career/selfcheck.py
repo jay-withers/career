@@ -12,11 +12,10 @@ from appkit import selfcheck as kit
 # Required, but checked only in the job given a bucket, so a missing R2 key fails that job alone.
 from appkit.backup import SECRETS as BACKUP_SECRETS
 
-# Optional: a source, the LLM or the digest is skipped without its key, but each must resolve.
+# Optional: a source or the digest is skipped without its key, but each must resolve.
 OPTIONAL_SECRETS = (
     "SERPAPI-API-KEY",
     "REED-API-KEY",
-    "DEEPSEEK-API-KEY",
     "RESEND-API-KEY",
     "DIGEST-TO",
 )

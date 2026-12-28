@@ -79,7 +79,7 @@ deploy: ## Roll an image tag onto the app and every job (IMAGE_TAG required)
 	@# nothing, as it would repeat the object IDs into a public log.
 	@set -eu; \
 	out() { v="$$(terraform -chdir=$(TF_DIR) output -raw "$$1")" && { [ -n "$$v" ] || [ "$$1" = microsoft_client_id ]; } \
-		|| { echo "error: terraform output $$1 is missing or empty: run cd-terraform first" >&2; exit 1; }; \
+		|| { echo "error: can't read $$1 from Terraform, so nothing was deployed: run cd-terraform first" >&2; exit 1; }; \
 		printf '%s' "$$v"; }; \
 	app="$$(out container_app_name)"; \
 	rg="$$(out resource_group_name)"; \
@@ -90,6 +90,7 @@ deploy: ## Roll an image tag onto the app and every job (IMAGE_TAG required)
 	ms_tenant="$$(out microsoft_tenant_id)"; \
 	ms_allowed="$$(out microsoft_allowed_object_ids)"; \
 	ms_key="$$(out microsoft_sign_in_key_secret)"; \
+	ai_endpoint="$$(out ai_endpoint)"; \
 	echo "updating $$app to $(IMAGE_TAG)"; \
 	az containerapp update --name "$$app" --resource-group "$$rg" --output none \
 		--image $(IMAGE_REGISTRY)/career:$(IMAGE_TAG) \
@@ -100,7 +101,8 @@ deploy: ## Roll an image tag onto the app and every job (IMAGE_TAG required)
 		MICROSOFT_CLIENT_ID="$$ms_client" \
 		MICROSOFT_TENANT_ID="$$ms_tenant" \
 		MICROSOFT_ALLOWED_OBJECT_IDS="$$ms_allowed" \
-		MICROSOFT_SIGN_IN_KEY="secretref:$$ms_key"
+		MICROSOFT_SIGN_IN_KEY="secretref:$$ms_key" \
+		AI_ENDPOINT="$$ai_endpoint"; \
 	for job in container_app_job_name digest_job_name; do \
 		az containerapp job update \
 			--name "$$(terraform -chdir=$(TF_DIR) output -raw $$job)" \
@@ -109,6 +111,7 @@ deploy: ## Roll an image tag onto the app and every job (IMAGE_TAG required)
 			--set-env-vars IMAGE_TAG=$(IMAGE_TAG) \
 			PROFILE_CONTAINER_URL="$$(terraform -chdir=$(TF_DIR) output -raw profile_container_url)" \
 			JOBS_CONTAINER_URL="$$(terraform -chdir=$(TF_DIR) output -raw jobs_container_url)" \
+			AI_ENDPOINT="$$ai_endpoint" \
 			|| exit 1; \
 	done
 	az containerapp job update \
@@ -163,7 +166,6 @@ secrets: ## Print the az commands that populate this project's Key Vault
 	@echo "az keyvault secret set --vault-name $$(terraform -chdir=$(TF_DIR) output -raw key_vault_name) --name APP-PASSCODE --value <passcode>"
 	@echo "az keyvault secret set --vault-name $$(terraform -chdir=$(TF_DIR) output -raw key_vault_name) --name SERPAPI-API-KEY --value <serpapi-api-key>"
 	@echo "az keyvault secret set --vault-name $$(terraform -chdir=$(TF_DIR) output -raw key_vault_name) --name REED-API-KEY --value <reed-api-key>"
-	@echo "az keyvault secret set --vault-name $$(terraform -chdir=$(TF_DIR) output -raw key_vault_name) --name DEEPSEEK-API-KEY --value <deepseek-api-key>"
 	@echo "az keyvault secret set --vault-name $$(terraform -chdir=$(TF_DIR) output -raw key_vault_name) --name RESEND-API-KEY --value <resend-api-key>"
 	@echo "az keyvault secret set --vault-name $$(terraform -chdir=$(TF_DIR) output -raw key_vault_name) --name DIGEST-TO --value <your-email-address>"
 	@echo "printf %s \"\$$(cat)\" | az keyvault secret set --vault-name $$(terraform -chdir=$(TF_DIR) output -raw key_vault_name) --name MCP-TOKEN --file /dev/stdin -o none"

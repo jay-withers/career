@@ -25,7 +25,8 @@ def fake_secrets(monkeypatch: pytest.MonkeyPatch, tmp_path) -> Iterator[None]:
     monkeypatch.delenv("JOB_SOURCES", raising=False)
     monkeypatch.delenv("GOOGLE_JOBS_MONTHLY_SEARCHES", raising=False)
     monkeypatch.delenv("GOOGLE_JOBS_SEARCHES_PER_RUN", raising=False)
-    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    # Empty, not removed, or Settings would read a developer's `.env`.
+    monkeypatch.setenv("AI_ENDPOINT", "")
     monkeypatch.delenv("MCP_TOKEN", raising=False)
     for name in ("APP_URL", *fake_microsoft.ENV):
         monkeypatch.delenv(name, raising=False)
