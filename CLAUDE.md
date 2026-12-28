@@ -143,7 +143,7 @@ sort order; `advancement.py` is the one LLM call in the app (the `guidance`
 Azure OpenAI deployment in `main.ai.tf`, called as the app's identity, no key),
 because synthesizing "given this profile and this market, what's missing
 and what's next" is a reasoning task over a handful of aggregated numbers,
-run once a day, where a token-overlap rule has nothing useful to say.
+run once per pipeline run, where a token-overlap rule has nothing useful to say.
 
 ## The documents' rules (`integrity.py`)
 

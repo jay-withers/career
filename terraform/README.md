@@ -4,7 +4,7 @@ This project's own infrastructure: a resource group, Key Vault, storage
 account (holding the career profile and the cached job listings as two JSON
 blobs), an Azure OpenAI account with one small model (`main.ai.tf`, processed
 in the EU only, billed per token) and identity, plus a `azurerm_container_app` (the web app) and a
-`azurerm_container_app_job` (the daily fetch/match/insights pipeline). The
+`azurerm_container_app_job` (the twice-weekly fetch/match/insights pipeline). The
 shared Container Apps environment it runs on lives in
 `jay-withers/azure-container-apps` and is resolved by name in `data.tf`, not
 by reading that repository's state.
