@@ -150,14 +150,7 @@ def login(
         return _login_page(request, "That passcode isn't right.", status.HTTP_401_UNAUTHORIZED)
 
     response = RedirectResponse("/", status_code=status.HTTP_303_SEE_OTHER)
-    response.set_cookie(
-        deps.COOKIE_NAME,
-        deps.issue(),
-        max_age=settings().cookie_max_age_seconds,
-        httponly=True,
-        samesite="lax",
-        secure=True,
-    )
+    deps.gate.set_session(response, deps.issue())
     return response
 
 
