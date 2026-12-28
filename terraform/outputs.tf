@@ -64,3 +64,8 @@ output "jobs_container_url" {
   description = "Blob container holding the cached job listings, market insights and advancement guidance."
   value       = "${azurerm_storage_account.this.primary_blob_endpoint}${azurerm_storage_container.jobs.name}"
 }
+
+output "ai_endpoint" {
+  description = "Endpoint of the Azure OpenAI account, for `make deploy` to set on the app and the pipeline job."
+  value       = azurerm_cognitive_account.this.endpoint
+}
