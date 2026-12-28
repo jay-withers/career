@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import io
 import json
 import logging
+import urllib.error
 import urllib.request
 from datetime import UTC, date, datetime
+from email.message import Message
 from types import SimpleNamespace
 from typing import Any
 
@@ -36,6 +39,7 @@ class FakeModel:
         self.requests: list[urllib.request.Request] = []
         self.finish_reason = "stop"
         self.message: dict[str, Any] = {"content": json.dumps(GUIDANCE), "refusal": None}
+        self.http_error: tuple[int, bytes] | None = None
 
     def get_token(self, *scopes: str) -> SimpleNamespace:
         self.scopes.extend(scopes)
@@ -43,6 +47,11 @@ class FakeModel:
 
     def urlopen(self, request: urllib.request.Request, **_kwargs: object) -> FakeModel:
         self.requests.append(request)
+        if self.http_error is not None:
+            code, body = self.http_error
+            raise urllib.error.HTTPError(
+                request.full_url, code, "error", Message(), io.BytesIO(body)
+            )
         return self
 
     def __enter__(self) -> FakeModel:
@@ -178,6 +187,48 @@ def test_an_unusable_reply_is_discarded_with_a_warning_that_does_not_quote_it(
     assert [record.levelname for record in caplog.records] == ["WARNING"]
     for private in ("zz-reply", "zz-private-skill", "Kubernetes", "an-entra-token"):
         assert private not in caplog.text
+
+
+def _error_body(code: str) -> bytes:
+    return json.dumps({"error": {"code": code, "message": "zz-reply"}}).encode("utf-8")
+
+
+def test_a_prompt_azure_blocks_is_discarded_with_a_warning_that_does_not_quote_it(
+    model: FakeModel, caplog: pytest.LogCaptureFixture
+) -> None:
+    model.http_error = (400, _error_body("content_filter"))
+
+    with caplog.at_level(logging.DEBUG):
+        assert generate_guidance(PROFILE, _insights()) is None
+
+    assert [record.levelname for record in caplog.records] == ["WARNING"]
+    for private in ("zz-reply", "zz-private-skill", "an-entra-token"):
+        assert private not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (400, _error_body("invalid_request_error")),
+        (400, b"zz-reply, not json"),
+        (400, b"\xff"),
+        (400, b'["zz-reply"]'),
+        (400, b'{"error": "content_filter"}'),
+        (429, _error_body("content_filter")),
+        (500, b""),
+    ],
+)
+def test_any_other_http_error_is_raised(
+    model: FakeModel, caplog: pytest.LogCaptureFixture, status: int, body: bytes
+) -> None:
+    model.http_error = (status, body)
+
+    with caplog.at_level(logging.DEBUG), pytest.raises(urllib.error.HTTPError) as raised:
+        generate_guidance(PROFILE, _insights())
+
+    raised.value.close()
+    assert raised.value.code == status
+    assert caplog.records == []
 
 
 def test_the_suite_leaves_the_model_unconfigured() -> None:

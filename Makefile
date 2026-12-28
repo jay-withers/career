@@ -74,6 +74,8 @@ deploy: ## Roll an image tag onto the app and every job (IMAGE_TAG required)
 	@case "$(IMAGE_TAG)" in latest|main|unset) \
 		echo "error: $(IMAGE_TAG) is a moving tag. Container Apps only creates a revision when the template changes, so re-pushing one deploys nothing and reports success." >&2; exit 1;; esac
 	terraform -chdir=$(TF_DIR) init -reconfigure -backend-config=backends/$(ENV).hcl
+	ai_endpoint="$$(terraform -chdir=$(TF_DIR) output -raw ai_endpoint)" && [ -n "$$ai_endpoint" ] || { \
+		echo "error: can't read ai_endpoint from Terraform, so nothing was deployed" >&2; exit 1; }; \
 	az containerapp update \
 		--name "$$(terraform -chdir=$(TF_DIR) output -raw container_app_name)" \
 		--resource-group "$$(terraform -chdir=$(TF_DIR) output -raw resource_group_name)" \
@@ -81,7 +83,8 @@ deploy: ## Roll an image tag onto the app and every job (IMAGE_TAG required)
 		--set-env-vars IMAGE_TAG=$(IMAGE_TAG) \
 		PROFILE_CONTAINER_URL="$$(terraform -chdir=$(TF_DIR) output -raw profile_container_url)" \
 		JOBS_CONTAINER_URL="$$(terraform -chdir=$(TF_DIR) output -raw jobs_container_url)" \
-		AI_ENDPOINT="$$(terraform -chdir=$(TF_DIR) output -raw ai_endpoint)"
+		AI_ENDPOINT="$$ai_endpoint" \
+		|| exit 1; \
 	for job in container_app_job_name digest_job_name; do \
 		az containerapp job update \
 			--name "$$(terraform -chdir=$(TF_DIR) output -raw $$job)" \
@@ -90,7 +93,7 @@ deploy: ## Roll an image tag onto the app and every job (IMAGE_TAG required)
 			--set-env-vars IMAGE_TAG=$(IMAGE_TAG) \
 			PROFILE_CONTAINER_URL="$$(terraform -chdir=$(TF_DIR) output -raw profile_container_url)" \
 			JOBS_CONTAINER_URL="$$(terraform -chdir=$(TF_DIR) output -raw jobs_container_url)" \
-			AI_ENDPOINT="$$(terraform -chdir=$(TF_DIR) output -raw ai_endpoint)" \
+			AI_ENDPOINT="$$ai_endpoint" \
 			|| exit 1; \
 	done
 	az containerapp job update \

@@ -7,8 +7,10 @@ document, never called per page view.
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
+import urllib.error
 import urllib.request
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -77,6 +79,21 @@ def _build_prompt(profile: Profile, insights: MarketInsights) -> str:
     )
 
 
+def _prompt_blocked(error: urllib.error.HTTPError) -> bool:
+    """Whether this is Azure's content filter refusing the prompt, which it sends as a 400."""
+    if error.code != 400:
+        return False
+    try:
+        with error:
+            reply = json.loads(error.read())
+    except (OSError, http.client.HTTPException, ValueError):
+        return False
+    match reply:
+        case {"error": {"code": "content_filter"}}:
+            return True
+    return False
+
+
 def _complete(prompt: str) -> str | None:
     """The model's reply, or None if it is refused, empty or cut off."""
     token = credential().get_token(AI_SCOPE).token
@@ -104,8 +121,14 @@ def _complete(prompt: str) -> str | None:
             "Authorization": f"Bearer {token}",
         },
     )
-    with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310
-        choice = json.loads(response.read().decode("utf-8"))["choices"][0]
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310
+            choice = json.loads(response.read().decode("utf-8"))["choices"][0]
+    except urllib.error.HTTPError as error:
+        if not _prompt_blocked(error):
+            raise
+        logger.warning("advancement guidance was refused (content_filter on the prompt); skipping")
+        return None
 
     message, finish_reason = choice["message"], choice["finish_reason"]
     if finish_reason != "stop" or message.get("refusal") or not message.get("content"):
