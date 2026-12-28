@@ -105,7 +105,10 @@ make deploy IMAGE_TAG=vX.Y.Z  # roll a published tag onto the app, the pipeline 
 `validate`/`plan`/`apply`) and the `az keyvault secret set` calls
 (`make secrets`) needed before the deployed app or pipeline job can start.
 
-**Releases deploy themselves.** When a merge publishes a new image,
+**Releases deploy themselves**, except one with a major dependency update, or
+while Terraform is waiting to be applied or failed: those open a
+`deploy-pending` issue and wait for `cd-publish` to be run with the tag. When a
+merge publishes a new image,
 `cd-publish`'s `deploy` job runs this same `make deploy IMAGE_TAG=<release>`
 against dev, through the shared `container-apps-deploy.yml` (OIDC in the `dev`
 GitHub environment). To redeploy an existing tag — after a failed deploy, or an
@@ -241,8 +244,10 @@ SHA.
 - **cd-tag** → **cd-publish**: a release on every merge; when app files
   changed, the image is published to
   `ghcr.io/jay-withers/career/career` and deployed as above.
-- **cd-terraform**: plans dev on merge and opens a `terraform-pending` issue;
-  **Actions → cd-terraform → Run workflow** applies it.
+- **cd-terraform**: applies dev on merge, before the release deploys. A plan
+  that deletes or replaces anything applies nothing: it opens a
+  `terraform-pending` issue, and **Actions → cd-terraform → Run workflow**
+  applies it.
 - **schedule-drift**: a nightly plan of dev, recorded in the platform's
   `OpsEvents_CL` table. **manual-terraform-unlock** releases a stuck state
   lock.
