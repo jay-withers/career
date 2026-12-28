@@ -47,8 +47,6 @@ vault exists:
 - `REED-API-KEY` — optional, and used only when `JOB_SOURCES` lists `reed`
   (it doesn't by default); free from reed.co.uk/developers (see
   `src/career/sources/reed.py`)
-- `DEEPSEEK-API-KEY` — optional; without it the advancement-guidance step
-  is skipped (see `src/career/advancement.py`)
 - `RESEND-API-KEY` and `DIGEST-TO` — optional; the Resend API key and the
   address the Friday digest goes to (see `src/career/digest.py`). Without
   both the digest job runs and sends nothing. The address is a secret only

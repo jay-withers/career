@@ -139,7 +139,8 @@ preferences) -> list[JobListing]` function and one entry in
 split**, the same shape `market-agent` already uses in this account:
 `matching.py`/`insights.py` are plain rule-based functions because they run
 over every fetched listing and a wrong or slow answer only costs a worse
-sort order; `advancement.py` is the one LLM call in the app (DeepSeek, same as health's weekly insight),
+sort order; `advancement.py` is the one LLM call in the app (the `guidance`
+Azure OpenAI deployment in `main.ai.tf`, called as the app's identity, no key),
 because synthesizing "given this profile and this market, what's missing
 and what's next" is a reasoning task over a handful of aggregated numbers,
 run once a day, where a token-overlap rule has nothing useful to say.
@@ -356,7 +357,7 @@ inline script without its nonce fails here**. Add a new screen to `PAGES`.
 
 - No journey presses the refresh buttons on `/jobs` or `/insights`: they
   call job boards and the model. The server's `env` sets `SERPAPI_API_KEY`,
-  `REED_API_KEY` and `DEEPSEEK_API_KEY` empty for the same reason.
+  `REED_API_KEY` and `AI_ENDPOINT` empty for the same reason.
 - The server is session-scoped, so it starts before the per-test
   `fake_secrets`. Its `env` sets the container URLs and Azure variables
   empty itself (empty, not removed, or `Settings` would read a `.env`).

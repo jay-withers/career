@@ -14,12 +14,32 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 from .model import AdvancementGuidance, MarketInsights, Profile
-from .settings import optional_secret
+from .settings import credential, settings
 
 logger = logging.getLogger(__name__)
 
-DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
-MODEL = "deepseek-chat"
+AI_SCOPE = "https://cognitiveservices.azure.com/.default"
+DEPLOYMENT = "guidance"
+
+_STRINGS = {"type": "array", "items": {"type": "string"}}
+_PROPERTIES = {
+    "skill_gaps": _STRINGS,
+    "suggested_next_roles": _STRINGS,
+    "rationale": {"type": "string"},
+}
+RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "advancement_guidance",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": _PROPERTIES,
+            "required": list(_PROPERTIES),
+            "additionalProperties": False,
+        },
+    },
+}
 
 SYSTEM_PROMPT = (
     "You are a career advisor. Given a person's career profile and a summary "
@@ -57,55 +77,81 @@ def _build_prompt(profile: Profile, insights: MarketInsights) -> str:
     )
 
 
-def _complete(prompt: str, api_key: str) -> str:
+def _complete(prompt: str) -> str | None:
+    """The model's reply, or None if it is refused, empty or cut off."""
+    token = credential().get_token(AI_SCOPE).token
     body = json.dumps(
         {
-            "model": MODEL,
+            "model": DEPLOYMENT,
             "messages": [
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": prompt},
             ],
+            "reasoning_effort": "low",
+            # Covers the hidden reasoning as well as the reply.
+            "max_completion_tokens": 4000,
+            "response_format": RESPONSE_FORMAT,
         }
     ).encode("utf-8")
 
-    request = urllib.request.Request(
-        DEEPSEEK_URL,
+    # S310: the owner's own setting, not caller-supplied.
+    request = urllib.request.Request(  # noqa: S310
+        f"{settings().ai_endpoint.rstrip('/')}/openai/v1/chat/completions",
         data=body,
         method="POST",
         headers={
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {api_key}",
+            "Authorization": f"Bearer {token}",
         },
     )
-    # S310: a fixed https:// URL, not caller-supplied.
     with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310
-        payload = json.loads(response.read().decode("utf-8"))
-    return str(payload["choices"][0]["message"]["content"]).strip()
+        choice = json.loads(response.read().decode("utf-8"))["choices"][0]
+
+    message, finish_reason = choice["message"], choice["finish_reason"]
+    if finish_reason != "stop" or message.get("refusal") or not message.get("content"):
+        logger.warning(
+            "advancement guidance was refused, empty or cut off (finish_reason %s); discarding",
+            finish_reason,
+        )
+        return None
+    return str(message["content"])
+
+
+def _parse(text: str) -> AdvancementGuidance | None:
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        parsed = None
+
+    match parsed:
+        case {
+            "skill_gaps": [*gaps],
+            "suggested_next_roles": [*roles],
+            "rationale": str(rationale),
+        } if all(isinstance(item, str) for item in (*gaps, *roles)):
+            return AdvancementGuidance(
+                generated_at=datetime.now(UTC),
+                skill_gaps=tuple(gaps),
+                suggested_next_roles=tuple(roles),
+                rationale=rationale,
+            )
+    logger.warning("advancement guidance was not the expected JSON object; discarding")
+    return None
 
 
 def generate_guidance(profile: Profile, insights: MarketInsights) -> AdvancementGuidance | None:
-    """Fresh guidance, or None without a DeepSeek API key, which skips the step."""
-    api_key = optional_secret("DEEPSEEK-API-KEY")
-    if not api_key:
-        logger.info("DEEPSEEK-API-KEY not configured; skipping advancement guidance")
+    """Fresh guidance, or None if the step is skipped or the reply is unusable."""
+    if not settings().ai_endpoint:
+        logger.info("AI_ENDPOINT not configured; skipping advancement guidance")
+        return None
+
+    if settings().azure_keyvault_token:
+        logger.info("AZURE_KEYVAULT_TOKEN only opens Key Vault; skipping advancement guidance")
         return None
 
     if insights.listing_count == 0:
         logger.info("no job listings yet; skipping advancement guidance until there's data")
         return None
 
-    prompt = _build_prompt(profile, insights)
-    text = _complete(prompt, api_key)
-
-    try:
-        parsed = json.loads(text)
-    except json.JSONDecodeError:
-        logger.warning("advancement guidance response was not valid JSON; discarding")
-        return None
-
-    return AdvancementGuidance(
-        generated_at=datetime.now(UTC),
-        skill_gaps=tuple(parsed.get("skill_gaps", [])),
-        suggested_next_roles=tuple(parsed.get("suggested_next_roles", [])),
-        rationale=parsed.get("rationale", ""),
-    )
+    text = _complete(_build_prompt(profile, insights))
+    return None if text is None else _parse(text)

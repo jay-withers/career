@@ -52,6 +52,32 @@ def test_an_empty_port_falls_back_to_8000() -> None:
     assert '--port "8000"' in _run_recipe(port_env="")
 
 
+def test_deploy_gives_the_model_endpoint_to_all_but_the_backup_job(tmp_path) -> None:
+    calls = tmp_path / "calls"
+    for name, script in {
+        "terraform": 'for last; do :; done; echo "tf-$last"',
+        "az": f'echo "$*" >> "{calls}"',
+    }.items():
+        stub = tmp_path / name
+        stub.write_text(f"#!/bin/sh\n{script}\n")
+        stub.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k not in {"MAKEFLAGS", "MFLAGS", "MAKELEVEL"}}
+    env["PATH"] = f"{tmp_path}:{env['PATH']}"
+    subprocess.run(
+        ["make", "deploy", "IMAGE_TAG=v0.0.0"], cwd=ROOT, env=env, capture_output=True, check=True
+    )
+    given = {
+        line.split("--name tf-")[1].split()[0]: "AI_ENDPOINT=tf-ai_endpoint" in line.split()
+        for line in calls.read_text().splitlines()
+    }
+    assert given == {
+        "container_app_name": True,
+        "container_app_job_name": True,
+        "digest_job_name": True,
+        "backup_job_name": False,
+    }
+
+
 def test_secrets_reads_the_mcp_token_from_a_paste_and_stores_no_newline(tmp_path) -> None:
     """Not as an argument, which shell history would keep."""
     terraform = tmp_path / "terraform"
