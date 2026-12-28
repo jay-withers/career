@@ -40,7 +40,7 @@ def base_url(browser_type: BrowserType, tmp_path_factory: pytest.TempPathFactory
         # The job sources and the model: nothing a page view should reach.
         "SERPAPI_API_KEY": "",
         "REED_API_KEY": "",
-        "DEEPSEEK_API_KEY": "",
+        "AI_ENDPOINT": "",
         "KEY_VAULT_URI": "",
         "AZURE_CLIENT_ID": "",
         "APPLICATIONINSIGHTS_CONNECTION_STRING": "",

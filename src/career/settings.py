@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     profile_container_url: str = ""
     jobs_container_url: str = ""
 
+    # The Azure OpenAI account. Empty skips the advancement guidance.
+    ai_endpoint: str = ""
+
     local_profile_path: str = ".career-profile.json"
     local_jobs_path: str = ".career-jobs.json"
 
@@ -91,7 +94,7 @@ def optional_secret(name: str) -> str | None:
 
 @lru_cache(maxsize=1)
 def credential() -> Any:
-    """The credential for Key Vault and Blob Storage (`appkit.keyvault.make_credential`)."""
+    """The credential for Key Vault, Blob Storage and the model."""
     cfg = settings()
     return keyvault.make_credential(
         keyvault_token=cfg.azure_keyvault_token, client_id=cfg.azure_client_id

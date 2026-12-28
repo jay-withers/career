@@ -4,7 +4,7 @@ This project's own infrastructure: a resource group, Key Vault, storage
 account (holding the career profile and the cached job listings as two JSON
 blobs), an Azure OpenAI account with one small model (`main.ai.tf`, processed
 in the EU only, billed per token) and identity, plus a `azurerm_container_app` (the web app) and a
-`azurerm_container_app_job` (the daily fetch/match/insights pipeline). The
+`azurerm_container_app_job` (the twice-weekly fetch/match/insights pipeline). The
 shared Container Apps environment it runs on lives in
 `jay-withers/azure-container-apps` and is resolved by name in `data.tf`, not
 by reading that repository's state.
@@ -47,8 +47,6 @@ vault exists:
 - `REED-API-KEY` — optional, and used only when `JOB_SOURCES` lists `reed`
   (it doesn't by default); free from reed.co.uk/developers (see
   `src/career/sources/reed.py`)
-- `DEEPSEEK-API-KEY` — optional; without it the advancement-guidance step
-  is skipped (see `src/career/advancement.py`)
 - `RESEND-API-KEY` and `DIGEST-TO` — optional; the Resend API key and the
   address the Friday digest goes to (see `src/career/digest.py`). Without
   both the digest job runs and sends nothing. The address is a secret only

@@ -52,6 +52,53 @@ def test_an_empty_port_falls_back_to_8000() -> None:
     assert '--port "8000"' in _run_recipe(port_env="")
 
 
+def _deploy(
+    tmp_path: pathlib.Path, *, ai_endpoint: str = 'echo "tf-$last"'
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    """Run `make deploy` against stubs, returning the result and each `az` call."""
+    calls = tmp_path / "calls"
+    calls.touch()
+    for name, script in {
+        "terraform": f"for last; do :; done; case $last in ai_endpoint) {ai_endpoint};; "
+        '*) echo "tf-$last";; esac',
+        "az": f'echo "$*" >> "{calls}"',
+    }.items():
+        stub = tmp_path / name
+        stub.write_text(f"#!/bin/sh\n{script}\n")
+        stub.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k not in {"MAKEFLAGS", "MFLAGS", "MAKELEVEL"}}
+    env["PATH"] = f"{tmp_path}:{env['PATH']}"
+    result = subprocess.run(
+        ["make", "deploy", "IMAGE_TAG=v0.0.0"], cwd=ROOT, env=env, capture_output=True, text=True
+    )
+    return result, calls.read_text().splitlines()
+
+
+def test_deploy_gives_the_model_endpoint_to_all_but_the_backup_job(tmp_path) -> None:
+    result, calls = _deploy(tmp_path)
+    assert result.returncode == 0, result.stderr
+    given = {
+        line.split("--name tf-")[1].split()[0]: "AI_ENDPOINT=tf-ai_endpoint" in line.split()
+        for line in calls
+    }
+    assert given == {
+        "container_app_name": True,
+        "container_app_job_name": True,
+        "digest_job_name": True,
+        "backup_job_name": False,
+    }
+
+
+@pytest.mark.parametrize("ai_endpoint", ["exit 1", "true", "echo tf-partial; exit 1"])
+def test_deploy_stops_before_touching_azure_without_the_model_endpoint(
+    tmp_path, ai_endpoint: str
+) -> None:
+    result, calls = _deploy(tmp_path, ai_endpoint=ai_endpoint)
+    assert result.returncode != 0
+    assert "error: can't read ai_endpoint" in result.stderr
+    assert calls == []
+
+
 def test_secrets_reads_the_mcp_token_from_a_paste_and_stores_no_newline(tmp_path) -> None:
     """Not as an argument, which shell history would keep."""
     terraform = tmp_path / "terraform"

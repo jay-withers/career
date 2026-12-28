@@ -24,6 +24,7 @@ locals {
     # IMAGE_TAG is set by `make deploy`: the placeholder has no release tag.
     PROFILE_CONTAINER_URL = "${azurerm_storage_account.this.primary_blob_endpoint}${azurerm_storage_container.profile.name}"
     JOBS_CONTAINER_URL    = "${azurerm_storage_account.this.primary_blob_endpoint}${azurerm_storage_container.jobs.name}"
+    AI_ENDPOINT           = azurerm_cognitive_account.this.endpoint
   }
 
   # The R2 keys and the drill key are in Key Vault, not here.

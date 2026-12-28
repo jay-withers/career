@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import urllib.error
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
@@ -77,6 +78,23 @@ def test_run_pipeline_can_skip_guidance(no_fetch: list[int]) -> None:
 
     pipeline.run_pipeline()
     assert no_fetch == [1]
+
+
+def test_a_failed_model_call_fails_the_run_but_keeps_the_listings(
+    monkeypatch: pytest.MonkeyPatch, no_fetch: list[int]
+) -> None:
+    def unreachable(*_: object) -> None:
+        raise urllib.error.URLError("model down")
+
+    monkeypatch.setattr(pipeline, "_fetch_all", lambda _preferences: [_listing("google", "1")])
+    monkeypatch.setattr(pipeline, "generate_guidance", unreachable)
+
+    with pytest.raises(urllib.error.URLError):
+        pipeline.run_pipeline()
+
+    saved, _ = store.load_jobs()
+    assert [listing.key for listing in saved.listings] == [("google", "1")]
+    assert saved.insights is not None
 
 
 def test_preferences_saved_while_a_run_is_fetching_still_count(
