@@ -15,6 +15,9 @@ locals {
   container_cpu    = 0.25
   container_memory = "0.5Gi"
 
+  # checkov:skip=CKV_SECRET_6: the secret's name, not its value.
+  microsoft_sign_in_key_secret = "microsoft-sign-in-key"
+
   # Not secrets: those are resolved from Key Vault at runtime.
   common_env = {
     AZURE_CLIENT_ID                       = azurerm_user_assigned_identity.this.client_id

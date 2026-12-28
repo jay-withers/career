@@ -6,6 +6,7 @@ needs no Azure. `secret("APP-PASSCODE")` reads `$APP_PASSCODE` first.
 
 from __future__ import annotations
 
+import re
 from functools import cache, lru_cache
 from typing import Any
 
@@ -15,12 +16,15 @@ from appkit import keyvault
 from appkit.keyvault import KEY_VAULT_SCOPE as KEY_VAULT_SCOPE
 from appkit.keyvault import StaticTokenCredential as StaticTokenCredential
 from appkit.keyvault import dotenv as dotenv
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# To connect, then again to be answered, for each of two tries.
+SIGN_IN_TIMEOUT_SECONDS = 5.0
 
 
 class Settings(BaseSettings):
-    """Non-secret configuration. Anything in this class is safe in a log line."""
+    """Non-secret configuration, safe in a log line but for `microsoft_allowed_object_ids`."""
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -60,7 +64,15 @@ class Settings(BaseSettings):
 
     # The sender must be on a domain verified in Resend; the recipient is a secret.
     digest_from: str = "career <digest@career.jaywithers.uk>"
+    # Also where Microsoft sends people back to. Anything but an origin counts as empty, which
+    # hides that button rather than stopping the passcode too.
     app_url: str = "https://career.jaywithers.uk"
+
+    # Sign in with Microsoft; an empty client ID turns it off. The object IDs, separated by
+    # commas, are who may use it.
+    microsoft_client_id: str = ""
+    microsoft_tenant_id: str = ""
+    microsoft_allowed_object_ids: str = Field(default="", repr=False)
 
     # The owner's age public key; its private half stays offline.
     backup_bucket: str = ""
@@ -68,6 +80,12 @@ class Settings(BaseSettings):
     backup_age_recipient: str = ""
 
     log_level: str = Field(default="INFO")
+
+    @field_validator("app_url")
+    @classmethod
+    def _origin(cls, value: str) -> str:
+        found = re.fullmatch(r"(https?://[\w.-]+(?::\d+)?)/?", value.strip())
+        return found.group(1) if found else ""
 
 
 @lru_cache(maxsize=1)
@@ -95,4 +113,18 @@ def credential() -> Any:
     cfg = settings()
     return keyvault.make_credential(
         keyvault_token=cfg.azure_keyvault_token, client_id=cfg.azure_client_id
+    )
+
+
+@lru_cache(maxsize=1)
+def sign_in_credential() -> Any:
+    """The app's identity, for Microsoft sign-in. Apart from `credential`, whose five-minute
+    timeouts would leave someone waiting on a hung identity endpoint."""
+    from azure.identity import ManagedIdentityCredential
+
+    return ManagedIdentityCredential(
+        client_id=settings().azure_client_id or None,
+        connection_timeout=SIGN_IN_TIMEOUT_SECONDS,
+        read_timeout=SIGN_IN_TIMEOUT_SECONDS,
+        retry_total=1,
     )

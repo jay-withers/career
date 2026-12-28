@@ -1,10 +1,11 @@
 """`make run` serves on PORT, so a second worktree's app can run beside the first (checked
-with `make -n`, which prints the recipe without running it), and `make secrets` keeps a
-token off the command line.
+with `make -n`, which prints the recipe without running it), `make secrets` keeps a token off
+the command line, and `make deploy` and the Microsoft set-up run against a stubbed Azure.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import shutil
@@ -76,3 +77,196 @@ def test_secrets_reads_the_mcp_token_from_a_paste_and_stores_no_newline(tmp_path
     )
     piped = subprocess.run(["sh", "-c", paste], input=b"pasted-token\n", capture_output=True)
     assert piped.stdout == b"pasted-token"
+
+
+# --- make deploy ----------------------------------------------------------------
+
+TENANT = "11111111-aaaa-4aaa-8aaa-111111111111"
+PRINCIPAL = "22222222-bbbb-4bbb-8bbb-222222222222"
+OUTPUTS = {
+    name: f"the-{name}"
+    for name in (
+        "resource_group_name",
+        "container_app_name",
+        "container_app_job_name",
+        "digest_job_name",
+        "backup_job_name",
+        "profile_container_url",
+        "jobs_container_url",
+        "backup_bucket",
+        "backup_r2_endpoint",
+        "backup_age_recipient",
+        "microsoft_client_id",
+        "microsoft_allowed_object_ids",
+        "microsoft_sign_in_key_secret",
+    )
+} | {
+    "app_url": "https://career.example.com",
+    "microsoft_tenant_id": TENANT,
+    "identity_principal_id": PRINCIPAL,
+}
+
+
+class Azure:
+    """`terraform` and `az` on the PATH: one answers from `outputs`, the other notes its calls."""
+
+    def __init__(self, root: pathlib.Path) -> None:
+        self.root = root
+        self.outputs = root / "outputs"
+        self.outputs.mkdir()
+        for name, value in OUTPUTS.items():
+            (self.outputs / name).write_text(value)
+        self._stub("terraform", f'[ "$2" != output ] || cat "{self.outputs}/$4"')
+        self._stub(
+            "az",
+            f"""printf '%s\\0' "$@" >> "{root}/calls"; printf '\\n\\0' >> "{root}/calls"
+case "$1 $2 $3" in
+  "account show --query") echo "${{AZ_TENANT:-{TENANT}}}" ;;
+  "ad app create") echo the-app ;;
+  "ad sp create") echo the-sp ;;
+  "ad signed-in-user show") echo the-owner ;;
+esac""",
+        )
+
+    def _stub(self, name: str, script: str) -> None:
+        path = self.root / name
+        path.write_text(f"#!/bin/sh\n{script}\n")
+        path.chmod(0o755)
+
+    @property
+    def calls(self) -> list[list[str]]:
+        noted = self.root / "calls"
+        if not noted.exists():
+            return []
+        return [call.split("\0")[:-1] for call in noted.read_text().split("\n\0")[:-1]]
+
+    def run(self, *command: str, **extra: str) -> subprocess.CompletedProcess[str]:
+        env = {k: v for k, v in os.environ.items() if k not in {"MAKEFLAGS", "MFLAGS", "MAKELEVEL"}}
+        env |= {"PATH": f"{self.root}:{env['PATH']}", **extra}
+        return subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
+
+    def deploy(self) -> subprocess.CompletedProcess[str]:
+        return self.run("make", "deploy", "IMAGE_TAG=v9.9.9")
+
+
+@pytest.fixture
+def azure(tmp_path: pathlib.Path) -> Azure:
+    return Azure(tmp_path)
+
+
+def test_deploy_tells_the_app_alone_about_microsoft(azure: Azure) -> None:
+    result = azure.deploy()
+    assert result.returncode == 0, result.stderr
+    app, *jobs = azure.calls
+    assert app[:2] == ["containerapp", "update"]
+    assert {
+        "IMAGE_TAG=v9.9.9",
+        "PROFILE_CONTAINER_URL=the-profile_container_url",
+        "JOBS_CONTAINER_URL=the-jobs_container_url",
+        "APP_URL=https://career.example.com",
+        "MICROSOFT_CLIENT_ID=the-microsoft_client_id",
+        f"MICROSOFT_TENANT_ID={TENANT}",
+        "MICROSOFT_ALLOWED_OBJECT_IDS=the-microsoft_allowed_object_ids",
+        "MICROSOFT_SIGN_IN_KEY=secretref:the-microsoft_sign_in_key_secret",
+    } <= set(app)
+    assert [job[:3] for job in jobs] == [["containerapp", "job", "update"]] * 3
+    assert not any("MICROSOFT" in argument for job in jobs for argument in job)
+
+
+def test_deploy_keeps_the_object_ids_out_of_its_public_log(azure: Azure) -> None:
+    result = azure.deploy()
+    assert OUTPUTS["microsoft_allowed_object_ids"] not in result.stdout + result.stderr
+    # az prints the whole app otherwise, its environment included.
+    app = azure.calls[0]
+    assert app[app.index("--output") + 1] == "none"
+
+
+def test_deploy_goes_ahead_without_a_microsoft_client_id(azure: Azure) -> None:
+    (azure.outputs / "microsoft_client_id").write_text("")
+    assert azure.deploy().returncode == 0
+    # Set, not left out, or turning it off would leave the old one in place.
+    assert "MICROSOFT_CLIENT_ID=" in azure.calls[0]
+
+
+@pytest.mark.parametrize("state", ["empty", "missing"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "resource_group_name",
+        "container_app_name",
+        "profile_container_url",
+        "jobs_container_url",
+        "app_url",
+        "microsoft_tenant_id",
+        "microsoft_allowed_object_ids",
+        "microsoft_sign_in_key_secret",
+    ],
+)
+def test_deploy_stops_before_touching_the_app_without_a_required_output(
+    azure: Azure, name: str, state: str
+) -> None:
+    output = azure.outputs / name
+    output.unlink() if state == "missing" else output.write_text("")
+    result = azure.deploy()
+    assert result.returncode != 0
+    assert name in result.stderr
+    assert azure.calls == []
+
+
+def test_deploy_stops_when_the_client_id_cannot_be_read(azure: Azure) -> None:
+    (azure.outputs / "microsoft_client_id").unlink()
+    assert azure.deploy().returncode != 0
+    assert azure.calls == []
+
+
+# --- make microsoft-sign-in -----------------------------------------------------
+
+
+def test_microsoft_sign_in_prints_the_set_up_and_runs_none_of_it(azure: Azure) -> None:
+    printed = azure.run("make", "microsoft-sign-in")
+    assert printed.returncode == 0, printed.stderr
+    assert azure.calls == []
+    assert "terraform/environments/dev.tfvars" in printed.stderr
+
+
+def test_the_printed_commands_do_the_set_up(azure: Azure) -> None:
+    done = azure.run("bash", "-c", azure.run("make", "microsoft-sign-in").stdout)
+    assert (done.returncode, done.stdout) == (0, 'microsoft_client_id = "the-app"\n')
+    calls = {" ".join(call[:3]): call for call in azure.calls}
+
+    def option(command: str, name: str) -> str:
+        return calls[command][calls[command].index(name) + 1]
+
+    callback = "https://career.example.com/login/microsoft/callback"
+    assert option("ad app create", "--web-redirect-uris") == callback
+    assert option("ad app create", "--sign-in-audience") == "AzureADMyOrg"
+    assert option("ad sp create", "--id") == "the-app"
+    assert json.loads(option("rest --method patch", "--body")) == {
+        "appRoleAssignmentRequired": True
+    }
+    assert json.loads(option("rest --method post", "--body")) == {
+        "principalId": "the-owner",
+        "resourceId": "the-sp",
+        "appRoleId": "00000000-0000-0000-0000-000000000000",
+    }
+    trusted = json.loads(option("ad app federated-credential", "--parameters"))
+    assert trusted["issuer"] == f"https://login.microsoftonline.com/{TENANT}/v2.0"
+    assert trusted["subject"] == PRINCIPAL
+    assert trusted["audiences"] == ["api://AzureADTokenExchange"]
+
+
+def test_the_printed_commands_stop_in_another_tenant(azure: Azure) -> None:
+    printed = azure.run("make", "microsoft-sign-in").stdout
+    stopped = azure.run("bash", "-c", printed, AZ_TENANT="99999999-9999-4999-8999-999999999999")
+    assert "stopped" in stopped.stderr
+    assert len(azure.calls) == 1
+
+
+@pytest.mark.parametrize("bad", ["", "';id;'", "http://career.example.com"])
+def test_nothing_is_printed_for_a_url_that_could_break_out_of_the_commands(
+    azure: Azure, bad: str
+) -> None:
+    (azure.outputs / "app_url").write_text(bad)
+    printed = azure.run("make", "microsoft-sign-in")
+    assert printed.returncode != 0
+    assert printed.stdout == ""

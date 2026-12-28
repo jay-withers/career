@@ -109,7 +109,7 @@ def _serve(args: argparse.Namespace) -> int:
         host=args.host,
         port=args.port,
         reload=args.reload,
-        # Access logs are noise against a tight shared ingestion cap.
+        # Noise against a tight shared ingestion cap, and Microsoft's code is in the callback's.
         access_log=False,
     )
     return 0

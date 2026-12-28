@@ -7,6 +7,9 @@ from collections.abc import Iterator
 import pytest
 
 from career import settings as settings_module
+from career.api import deps
+
+from . import fake_microsoft
 
 
 @pytest.fixture(autouse=True)
@@ -24,6 +27,10 @@ def fake_secrets(monkeypatch: pytest.MonkeyPatch, tmp_path) -> Iterator[None]:
     monkeypatch.delenv("GOOGLE_JOBS_SEARCHES_PER_RUN", raising=False)
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     monkeypatch.delenv("MCP_TOKEN", raising=False)
+    for name in ("APP_URL", *fake_microsoft.ENV):
+        monkeypatch.delenv(name, raising=False)
+    # A failed read of the signing key is remembered for a minute, across tests.
+    monkeypatch.setattr(deps.microsoft, "_retry_at", 0.0)
     # Or a developer's own setting would ship spans from the suite.
     monkeypatch.delenv("APPLICATIONINSIGHTS_CONNECTION_STRING", raising=False)
     monkeypatch.setenv("LOCAL_PROFILE_PATH", str(tmp_path / "profile.json"))
@@ -40,3 +47,4 @@ def _clear() -> None:
     settings_module.optional_secret.cache_clear()
     settings_module.dotenv.cache_clear()
     settings_module.credential.cache_clear()
+    settings_module.sign_in_credential.cache_clear()

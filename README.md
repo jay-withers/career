@@ -34,6 +34,8 @@ and `CLAUDE.md` for the full design reasoning.
   (`career digest`) emails the week's new matches through Resend. It reads
   the cache the pipeline wrote and fetches nothing. Without `RESEND-API-KEY`
   and `DIGEST-TO` in Key Vault it skips the send.
+- **Signing in**: with Microsoft or a shared passcode (see
+  [Signing in](#signing-in)).
 - **Asking Claude**: `/mcp` lets a Claude app read the profile, the jobs and the
   insights, and change nothing (see
   [Asking Claude about your career](#asking-claude-about-your-career)).
@@ -69,7 +71,8 @@ make pipeline-local    # run the fetch/match/insights pipeline locally
 `make run` reads `APP_PASSCODE` from the environment (default `local` if
 unset) and falls back to `.career-profile.json`/`.career-jobs.json` in the
 working directory when `PROFILE_CONTAINER_URL`/`JOBS_CONTAINER_URL` aren't
-set — see `.env.example`.
+set — see `.env.example`. It shows only the passcode: Microsoft sign-in needs
+the deployed app's managed identity, so it can't finish on a laptop.
 
 A fresh checkout's local profile and job cache are both empty. Run
 `make seed` to fill them with an invented Senior Platform Engineer profile
@@ -95,6 +98,7 @@ make digest-preview  # render the weekly email from local files into .digest-pre
 make show         # print the deployed profile and job cache as JSON
 make pipeline     # run the pipeline against the real blobs
 make url          # the deployed app's URL
+make microsoft-sign-in  # print the az commands that set up Microsoft sign-in
 make logs         # tail the deployed app's logs
 make build        # build the container image (linux/amd64)
 make push         # push it to ghcr.io (needs write:packages)
@@ -176,6 +180,62 @@ Put it back with `az storage blob upload --auth-mode login --overwrite` into
 the `profile` container (`make show` reads it), or into a new storage account
 after a rebuild.
 
+## Signing in
+
+The passcode always works. **Sign in with Microsoft** appears above it once it
+is set up, and lets in only the people you list. Either way the session lasts 30
+days.
+
+To set it up, once, after the Terraform that adds the signing key is live:
+
+1. Run `make microsoft-sign-in`. It prints `az` commands and runs none of them.
+   They create an app registration for this tenant only, let you in, consent for
+   everyone it lets in, and trust the app's managed identity, so there is no
+   client secret to keep or renew.
+2. Run them in a shell signed in to Azure as yourself. The last one prints a
+   `microsoft_client_id` line.
+3. Add that line to `terraform/environments/dev.tfvars` and merge it.
+4. Once cd-terraform has finished, run cd-publish with the live release's tag
+   (`make deployed-tag`). A Terraform change alone doesn't reach the app.
+5. Open <https://career.jaywithers.uk/login>, choose **Sign in with Microsoft**,
+   and check you land on the home page.
+
+You are always on the list, from the `TF_VAR_KEY_VAULT_ADMINISTRATOR_OBJECT_IDS`
+variable github-repos sets.
+
+**To add someone else**, whether or not they have a Microsoft account:
+
+1. In the [Entra admin center](https://entra.microsoft.com), choose **Users →
+   New user → Invite external user** and enter their email address. They accept
+   the emailed invitation; without a Microsoft account, they sign in with a code
+   Microsoft emails them.
+2. Under **Enterprise applications → career → Users and groups**, add them.
+3. Copy the **Object ID** from their user page into this repo's `dev`
+   environment variable `TF_VAR_MICROSOFT_GUEST_OBJECT_IDS`, a JSON list:
+   `["<object id>", "<object id>"]`. Never commit it.
+4. Start a new cd-terraform run, then cd-publish with the live release's tag.
+
+They see and can change everything here, as you can.
+
+**To remove someone**, take their ID out of that variable (`[]` when it is
+empty) and repeat step 4, which ends their session. Then remove them from **Users
+and groups**. If they know the passcode, change that too, which signs everyone
+out: run the `APP-PASSCODE` command `make secrets` prints, then start a new
+revision:
+
+```bash
+az containerapp update --resource-group rg-career-dev --name ca-career-dev \
+  --set-env-vars "PASSCODE_CHANGED=$(date +%s)" --output none
+```
+
+**To turn it off**, delete the `microsoft_client_id` line, merge, and run
+cd-publish as in step 4. The button goes, and everyone who used it is signed
+out. Then delete the app registration.
+
+If the button is missing, look in `make logs` for "microsoft sign-in is off",
+which names the setting at fault, or "can't be read". Neither is there while the
+client ID is empty. If signing in fails, look for "microsoft sign-in failed".
+
 ## Asking Claude about your career
 
 `/mcp` is a read-only [MCP](https://modelcontextprotocol.io) server, so a Claude
@@ -214,8 +274,8 @@ To set it up:
    `https://career.jaywithers.uk/mcp` and the token as its API key, which
    claude.ai sends as `Authorization: Bearer <token>`.
 
-The token opens `/mcp` only, never the pages, and the passcode doesn't open
-`/mcp`. Without the right one it answers 401; with none set up, 404; and 503 when
+The token opens `/mcp` only, never the pages, and neither the passcode nor
+Microsoft sign-in opens `/mcp`. Without the right one it answers 401; with none set up, 404; and 503 when
 the secret can't be read.
 
 **The app keeps what it read** until its replica stops, the finding that there
@@ -269,7 +329,7 @@ src/career/
   selfcheck.py    # the post-deploy check: settings, secrets and storage
   telemetry.py    # Application Insights, configured at start-up and flushed before exit
   sources/        # one adapter per job board: google (on by default) and reed (off)
-  api/            # FastAPI app: passcode gate, routes, server-rendered Jinja2 templates
+  api/            # FastAPI app: sign-in gate, routes, server-rendered Jinja2 templates
   cli.py          # career serve|pipeline|digest|show|seed|selfcheck
 tests/            # pytest, mirroring the modules above
 terraform/        # this project's own infrastructure — see terraform/README.md
