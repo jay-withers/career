@@ -46,7 +46,7 @@ jobs:
       contents: read
       security-events: write # Trivy findings to code scanning
       issues: write # build-failed issue, outside pull requests
-    uses: jay-withers/workflows/.github/workflows/docker.yml@3d9c1b0fa0c55d692fd8ea379e598082acb951e5 # v1.50.5
+    uses: jay-withers/workflows/.github/workflows/docker.yml@1331fa9396a9b46f2eee7ff684b1d6995c6e37ba # v1.51.0
     with:
       images: |
         [{"name": "career", "context": ".", "python": "python"}]

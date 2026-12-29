@@ -16,7 +16,7 @@ jobs:
       id-token: write
       contents: read
       issues: write # a clean plan closes a stale deploy-failed issue
-    uses: jay-withers/workflows/.github/workflows/terraform-deploy.yml@3d9c1b0fa0c55d692fd8ea379e598082acb951e5 # v1.50.5
+    uses: jay-withers/workflows/.github/workflows/terraform-deploy.yml@1331fa9396a9b46f2eee7ff684b1d6995c6e37ba # v1.51.0
     secrets: inherit
     with:
       environment: dev
