@@ -210,7 +210,7 @@ To set it up, once, after the Terraform that adds the signing key is live:
    and check you land on the home page.
 
 You are always on the list, from the `TF_VAR_KEY_VAULT_ADMINISTRATOR_OBJECT_IDS`
-variable github-repos sets.
+secret github-repos sets.
 
 **To add someone else**, whether or not they have a Microsoft account:
 
