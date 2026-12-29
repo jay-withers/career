@@ -34,12 +34,12 @@ GitHub-only side.
 ## Secrets
 
 Terraform creates the Key Vault but deliberately no
-`azurerm_key_vault_secret` — no secret value belongs in source or in state.
+`azurerm_key_vault_secret` — nobody's credentials belong in source or in state.
 Run `make secrets` for the exact `az keyvault secret set` commands once the
 vault exists:
 
-- `APP-PASSCODE` — required; gates the deployed app (see
-  `src/career/api/deps.py`)
+- `APP-PASSCODE` — required; opens the deployed app, beside Microsoft sign-in
+  (see `src/career/api/deps.py`)
 - `SERPAPI-API-KEY` — optional but recommended: Google for Jobs, the only
   source on by default (Reed's, Indeed's and employers' own adverts). Free
   plan from serpapi.com, 250 searches a month, of which the app spends at
@@ -58,6 +58,12 @@ vault exists:
 - `R2-ACCESS-KEY-ID`, `R2-SECRET-ACCESS-KEY` and `BACKUP-AGE-DRILL-KEY` —
   required by the backup job, whose selfcheck fails the deploy without them
   (see the repo README's Backups section and `src/career/backup.py`)
+
+Microsoft sign-in has no secret to set. Terraform generates its signing key and
+holds it in state and as the container app secret `microsoft-sign-in-key`, not in
+the vault, where the pipeline identity couldn't read it to plan. The repo
+README's [Signing in](../README.md#signing-in) covers the rest, including who is
+let in.
 
 ### Sending domain
 
@@ -116,6 +122,7 @@ No modules.
 | [azurerm_storage_container.jobs](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/storage_container) | resource |
 | [azurerm_storage_container.profile](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/storage_container) | resource |
 | [azurerm_user_assigned_identity.this](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/user_assigned_identity) | resource |
+| [random_password.microsoft_sign_in_key](https://registry.terraform.io/providers/hashicorp/random/latest/docs/resources/password) | resource |
 | [random_string.name_unique](https://registry.terraform.io/providers/hashicorp/random/latest/docs/resources/string) | resource |
 | [random_string.name_unique_first_letter](https://registry.terraform.io/providers/hashicorp/random/latest/docs/resources/string) | resource |
 | [azurerm_application_insights.platform](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/data-sources/application_insights) | data source |
@@ -132,6 +139,8 @@ No modules.
 | <a name="input_backup_r2_endpoint"></a> [backup\_r2\_endpoint](#input\_backup\_r2\_endpoint) | The bucket's S3 endpoint, `https://<account id>.eu.r2.cloudflarestorage.com` (the cloudflare repo's `backup_bucket` output). Empty leaves the backup job failing until it is set. | `string` | `""` | no |
 | <a name="input_environment"></a> [environment](#input\_environment) | Deployment environment. Drives resource naming, and selects which shared platform environment this project deploys onto. | `string` | n/a | yes |
 | <a name="input_key_vault_administrator_object_ids"></a> [key\_vault\_administrator\_object\_ids](#input\_key\_vault\_administrator\_object\_ids) | Entra object IDs granted Key Vault Secrets Officer and Storage Blob Data Contributor. Listed explicitly rather than taken from whoever runs `terraform apply`, because cd-terraform applies as the pipeline identity. Not committed: CI reads it from the TF\_VAR\_KEY\_VAULT\_ADMINISTRATOR\_OBJECT\_IDS variable github-repos sets on the `dev` environment; a local plan needs TF\_VAR\_key\_vault\_administrator\_object\_ids exported. | `list(string)` | n/a | yes |
+| <a name="input_microsoft_client_id"></a> [microsoft\_client\_id](#input\_microsoft\_client\_id) | Client ID of the Microsoft app registration, which the commands from `make microsoft-sign-in` create. Empty hides the button, leaving the passcode. | `string` | `""` | no |
+| <a name="input_microsoft_guest_object_ids"></a> [microsoft\_guest\_object\_ids](#input\_microsoft\_guest\_object\_ids) | Entra object IDs of the people who may sign in with Microsoft besides those in `key_vault_administrator_object_ids`. Not committed: CI reads it from the TF\_VAR\_MICROSOFT\_GUEST\_OBJECT\_IDS secret, set by hand on the `dev` environment, never a variable, as those are printed in public logs; a local plan needs TF\_VAR\_microsoft\_guest\_object\_ids exported. | `list(string)` | `[]` | no |
 | <a name="input_platform_app_insights_name"></a> [platform\_app\_insights\_name](#input\_platform\_app\_insights\_name) | Name of the shared Application Insights instance the app reports telemetry to. | `string` | `"appi-platform-dev"` | no |
 | <a name="input_platform_environment_name"></a> [platform\_environment\_name](#input\_platform\_environment\_name) | Name of the shared Container Apps environment this app runs on. | `string` | `"cae-platform-dev"` | no |
 | <a name="input_platform_resource_group_name"></a> [platform\_resource\_group\_name](#input\_platform\_resource\_group\_name) | Resource group holding the shared Container Apps environment. | `string` | `"rg-platform-dev"` | no |
@@ -152,8 +161,13 @@ No modules.
 | <a name="output_container_app_name"></a> [container\_app\_name](#output\_container\_app\_name) | Name of the container app, which `make deploy` passes to `az containerapp update`. |
 | <a name="output_digest_job_name"></a> [digest\_job\_name](#output\_digest\_job\_name) | Name of the weekly digest job, which `make deploy` also passes to `az containerapp job update`. |
 | <a name="output_identity_client_id"></a> [identity\_client\_id](#output\_identity\_client\_id) | Client ID of the workload identity, which the container receives as `AZURE_CLIENT_ID` and uses to reach Key Vault and both blob containers. |
+| <a name="output_identity_principal_id"></a> [identity\_principal\_id](#output\_identity\_principal\_id) | Principal ID of the workload identity, which the Microsoft app registration trusts (`make microsoft-sign-in`). |
 | <a name="output_jobs_container_url"></a> [jobs\_container\_url](#output\_jobs\_container\_url) | Blob container holding the cached job listings, market insights and advancement guidance. |
 | <a name="output_key_vault_name"></a> [key\_vault\_name](#output\_key\_vault\_name) | Key Vault name, for populating secrets with `az keyvault secret set`. |
+| <a name="output_microsoft_allowed_object_ids"></a> [microsoft\_allowed\_object\_ids](#output\_microsoft\_allowed\_object\_ids) | Who may sign in with Microsoft, which `make deploy` sets on the app. Sensitive, to stay out of a public PR's plan. |
+| <a name="output_microsoft_client_id"></a> [microsoft\_client\_id](#output\_microsoft\_client\_id) | Client ID of the Microsoft app registration, which `make deploy` sets on the app. Empty while signing in with Microsoft is off. |
+| <a name="output_microsoft_sign_in_key_secret"></a> [microsoft\_sign\_in\_key\_secret](#output\_microsoft\_sign\_in\_key\_secret) | Name of the container app secret `make deploy` maps to `MICROSOFT_SIGN_IN_KEY`. Missing until the secret exists. |
+| <a name="output_microsoft_tenant_id"></a> [microsoft\_tenant\_id](#output\_microsoft\_tenant\_id) | The Entra tenant people sign in to, which `make deploy` sets on the app. |
 | <a name="output_profile_container_url"></a> [profile\_container\_url](#output\_profile\_container\_url) | Blob container holding the career profile, for `make deploy` and for `make show` run locally. |
 | <a name="output_resource_group_name"></a> [resource\_group\_name](#output\_resource\_group\_name) | This project's resource group. |
 <!-- END_TF_DOCS -->

@@ -72,7 +72,7 @@ def build_digest(profile: Profile, jobs: JobsDocument, now: datetime) -> Digest:
         "waiting_count": len(waiting),
         "insights": jobs.insights,
         "guidance": jobs.guidance,
-        "app_url": settings().app_url.rstrip("/"),
+        "app_url": settings().app_url,
         "week_of": since.strftime("%-d %b"),
         "has_title_keywords": bool(profile.preferences.desired_titles),
     }

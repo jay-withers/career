@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from appkit import csrf, headers, health
 from appkit.integrity import IntegrityError
 from appkit.mcp import BearerGate, session_manager
+from appkit.microsoftsignin import CALLBACK_PATH
 from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exception_handlers import (
@@ -56,6 +57,8 @@ def create_app() -> FastAPI:
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
+        # FastAPI's own tracing ignores what telemetry.py excludes, and this query holds a code.
+        telemetry={"exclude": lambda scope: scope["path"].startswith(CALLBACK_PATH)},
     )
 
     # Before headers, so a cross-site refusal carries the security headers too.

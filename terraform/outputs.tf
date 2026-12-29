@@ -65,6 +65,34 @@ output "jobs_container_url" {
   value       = "${azurerm_storage_account.this.primary_blob_endpoint}${azurerm_storage_container.jobs.name}"
 }
 
+output "identity_principal_id" {
+  description = "Principal ID of the workload identity, which the Microsoft app registration trusts (`make microsoft-sign-in`)."
+  value       = azurerm_user_assigned_identity.this.principal_id
+}
+
+output "microsoft_client_id" {
+  description = "Client ID of the Microsoft app registration, which `make deploy` sets on the app. Empty while signing in with Microsoft is off."
+  value       = var.microsoft_client_id
+}
+
+output "microsoft_tenant_id" {
+  description = "The Entra tenant people sign in to, which `make deploy` sets on the app."
+  value       = data.azurerm_client_config.current.tenant_id
+}
+
+output "microsoft_allowed_object_ids" {
+  description = "Who may sign in with Microsoft, which `make deploy` sets on the app. Sensitive, to stay out of a public PR's plan."
+  value       = join(",", distinct(concat(var.key_vault_administrator_object_ids, var.microsoft_guest_object_ids)))
+  sensitive   = true
+}
+
+output "microsoft_sign_in_key_secret" {
+  description = "Name of the container app secret `make deploy` maps to `MICROSOFT_SIGN_IN_KEY`. Missing until the secret exists."
+  value       = local.microsoft_sign_in_key_secret
+
+  depends_on = [azurerm_container_app.this]
+}
+
 output "ai_endpoint" {
   description = "Endpoint of the Azure OpenAI account, for `make deploy` to set on the app and the pipeline and digest jobs."
   value       = azurerm_cognitive_account.this.endpoint

@@ -11,13 +11,19 @@
 </head>
 <body>
   <main class="login">
-    <form method="post" action="/login" class="card">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+    <div class="card">
       <div class="brand"><span class="brand-mark">&#9670;</span> career</div>
-      <input type="password" name="passcode" placeholder="Passcode" aria-label="Passcode" autofocus>
-      <button type="submit" class="primary">Sign in</button>
-      {% if error %}<div class="error">{{ error }}</div>{% endif %}
-    </form>
+      {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+      {% if microsoft_url %}
+      <a class="button primary" href="{{ microsoft_url }}">Sign in with Microsoft</a>
+      <p class="or">or use the passcode</p>
+      {% endif %}
+      <form method="post" action="/login">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token(request) }}">
+        <input type="password" name="passcode" placeholder="Passcode" aria-label="Passcode" autocomplete="current-password"{% if not microsoft_url or request.method == "POST" %} autofocus{% endif %}>
+        <button type="submit"{% if not microsoft_url %} class="primary"{% endif %}>Sign in</button>
+      </form>
+    </div>
   </main>
 </body>
 </html>

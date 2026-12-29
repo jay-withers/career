@@ -13,7 +13,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: jay-withers/workflows/.github/workflows/terraform.yml@3d9c1b0fa0c55d692fd8ea379e598082acb951e5 # v1.50.5
+    uses: jay-withers/workflows/.github/workflows/terraform.yml@1331fa9396a9b46f2eee7ff684b1d6995c6e37ba # v1.51.0
 
   # Reuses validate's path filter rather than a second one, so it starts after
   # validate.
@@ -24,7 +24,8 @@ jobs:
       id-token: write
       contents: read
       pull-requests: write # the plan comment
-    uses: jay-withers/workflows/.github/workflows/terraform-deploy.yml@3d9c1b0fa0c55d692fd8ea379e598082acb951e5 # v1.50.5
+    uses: jay-withers/workflows/.github/workflows/terraform-deploy.yml@1331fa9396a9b46f2eee7ff684b1d6995c6e37ba # v1.51.0
+    secrets: inherit
     with:
       environment: dev
 

@@ -8,11 +8,11 @@ IMAGE_TAG_EXPLICIT := $(filter-out file,$(origin IMAGE_TAG))
 
 .DEFAULT_GOAL := help
 
-.PHONY: help install lint test e2e typecheck run seed import show pipeline pipeline-local digest-preview build push deploy deployed-tag smoke url logs secrets init fmt validate plan apply
+.PHONY: help install lint test e2e typecheck run seed import show pipeline pipeline-local digest-preview build push deploy deployed-tag smoke url logs secrets microsoft-sign-in init fmt validate plan apply
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
-		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
 install: ## Install mise tools, pre-commit hooks and Python dependencies
 	mise install
@@ -74,17 +74,35 @@ deploy: ## Roll an image tag onto the app and every job (IMAGE_TAG required)
 	@case "$(IMAGE_TAG)" in latest|main|unset) \
 		echo "error: $(IMAGE_TAG) is a moving tag. Container Apps only creates a revision when the template changes, so re-pushing one deploys nothing and reports success." >&2; exit 1;; esac
 	terraform -chdir=$(TF_DIR) init -reconfigure -backend-config=backends/$(ENV).hcl
-	ai_endpoint="$$(terraform -chdir=$(TF_DIR) output -raw ai_endpoint)" && [ -n "$$ai_endpoint" ] || { \
-		echo "error: can't read ai_endpoint from Terraform, so nothing was deployed" >&2; exit 1; }; \
-	az containerapp update \
-		--name "$$(terraform -chdir=$(TF_DIR) output -raw container_app_name)" \
-		--resource-group "$$(terraform -chdir=$(TF_DIR) output -raw resource_group_name)" \
+	@# Read first: a failed read among az's arguments would blank a good value. Only
+	@# microsoft_client_id may be empty, which turns Microsoft sign-in off. az prints
+	@# nothing, as it would repeat the object IDs into a public log.
+	@set -eu; \
+	out() { v="$$(terraform -chdir=$(TF_DIR) output -raw "$$1")" && { [ -n "$$v" ] || [ "$$1" = microsoft_client_id ]; } \
+		|| { echo "error: can't read $$1 from Terraform, so nothing was deployed: run cd-terraform first" >&2; exit 1; }; \
+		printf '%s' "$$v"; }; \
+	app="$$(out container_app_name)"; \
+	rg="$$(out resource_group_name)"; \
+	profile="$$(out profile_container_url)"; \
+	jobs="$$(out jobs_container_url)"; \
+	app_url="$$(out app_url)"; \
+	ms_client="$$(out microsoft_client_id)"; \
+	ms_tenant="$$(out microsoft_tenant_id)"; \
+	ms_allowed="$$(out microsoft_allowed_object_ids)"; \
+	ms_key="$$(out microsoft_sign_in_key_secret)"; \
+	ai_endpoint="$$(out ai_endpoint)"; \
+	echo "updating $$app to $(IMAGE_TAG)"; \
+	az containerapp update --name "$$app" --resource-group "$$rg" --output none \
 		--image $(IMAGE_REGISTRY)/career:$(IMAGE_TAG) \
 		--set-env-vars IMAGE_TAG=$(IMAGE_TAG) \
-		PROFILE_CONTAINER_URL="$$(terraform -chdir=$(TF_DIR) output -raw profile_container_url)" \
-		JOBS_CONTAINER_URL="$$(terraform -chdir=$(TF_DIR) output -raw jobs_container_url)" \
-		AI_ENDPOINT="$$ai_endpoint" \
-		|| exit 1; \
+		PROFILE_CONTAINER_URL="$$profile" \
+		JOBS_CONTAINER_URL="$$jobs" \
+		APP_URL="$$app_url" \
+		MICROSOFT_CLIENT_ID="$$ms_client" \
+		MICROSOFT_TENANT_ID="$$ms_tenant" \
+		MICROSOFT_ALLOWED_OBJECT_IDS="$$ms_allowed" \
+		MICROSOFT_SIGN_IN_KEY="secretref:$$ms_key" \
+		AI_ENDPOINT="$$ai_endpoint"; \
 	for job in container_app_job_name digest_job_name; do \
 		az containerapp job update \
 			--name "$$(terraform -chdir=$(TF_DIR) output -raw $$job)" \
@@ -154,6 +172,13 @@ secrets: ## Print the az commands that populate this project's Key Vault
 	@echo "az keyvault secret set --vault-name $$(terraform -chdir=$(TF_DIR) output -raw key_vault_name) --name R2-ACCESS-KEY-ID --value <r2-access-key-id>"
 	@echo "az keyvault secret set --vault-name $$(terraform -chdir=$(TF_DIR) output -raw key_vault_name) --name R2-SECRET-ACCESS-KEY --value <r2-secret-access-key>"
 	@echo "uv run python -c 'from pyrage import x25519; print(x25519.Identity.generate())' | az keyvault secret set --vault-name $$(terraform -chdir=$(TF_DIR) output -raw key_vault_name) --name BACKUP-AGE-DRILL-KEY --file /dev/stdin -o none"
+
+microsoft-sign-in: ## Print the az commands that set up Microsoft sign-in, for the owner to run once
+	@terraform -chdir=$(TF_DIR) init -reconfigure -backend-config=backends/$(ENV).hcl >/dev/null
+	@tenant="$$(terraform -chdir=$(TF_DIR) output -raw microsoft_tenant_id)" && \
+	principal="$$(terraform -chdir=$(TF_DIR) output -raw identity_principal_id)" && \
+	url="$$(terraform -chdir=$(TF_DIR) output -raw app_url)" && \
+	scripts/microsoft-sign-in.sh "$$tenant" "$$principal" "$$url"
 
 init: ## terraform init, without configuring the state backend
 	terraform -chdir=$(TF_DIR) init -backend=false

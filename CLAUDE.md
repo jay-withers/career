@@ -28,10 +28,10 @@ account. That has two consequences that matter more here than in most:
 - **The deployed app needs its own auth even though the repo being public
   says nothing about the app being reachable only by its owner.** Ingress is
   internet-facing (see `terraform/main.container-apps.tf`), so
-  `src/career/api/deps.py` gates every page behind a shared passcode — the
-  same trade `health` makes, and for the same reason: Container Apps'
-  built-in Entra auth needs the `azapi` provider, which no repo in this
-  estate uses. `/mcp` has a bearer token of its own instead (see
+  `src/career/api/deps.py` gates every page behind Microsoft sign-in or a
+  shared passcode (see [Signing in](#signing-in)). It is in the app because
+  Container Apps' built-in Entra auth needs the `azapi` provider, which no repo
+  in this estate uses. `/mcp` has a bearer token of its own instead (see
   [The MCP server](#the-mcp-server-what-claude-can-read)).
 
 ## App architecture
@@ -77,7 +77,7 @@ which replaced the copies career, finances and health carried:
 the passcode; tests sign in through `login_data()`), `appkit.health`
 (`/healthz` and `/readyz`; `api/main.py`'s `_ready` is career's readiness
 read), `appkit.manifest` (`/manifest.json`, opening on `/`), `appkit.passcode`
-(`api/deps.py` only names the cookie), `appkit.keyvault` (secret resolution:
+and `appkit.microsoftsignin` (`api/deps.py` only wires them up), `appkit.keyvault` (secret resolution:
 env → `.env` → Key Vault; `settings.py` keeps `Settings` and the cached
 wrappers the tests clear), `appkit.backup` and `appkit.selfcheck`
 (`backup.py` and `selfcheck.py` keep what is career's) and `appkit.mcp` (the
@@ -88,7 +88,8 @@ bug in those in appkit, with its regression test there; Renovate then raises
 the tag bump here, `uv lock` included. appkit's loggers
 aren't `career`, so their lines reach Log Analytics as console logs, not App
 Insights traces. `telemetry.py` is still a copy of health's (← repo-agent ←
-market-agent): re-copy rather than diverge.
+market-agent), but for the sign-in callback it leaves untraced: otherwise
+re-copy rather than diverge.
 
 **The release shows beside the name** in the header of every signed-in page:
 `IMAGE_TAG`, trimmed, through the `app_version` template global, beside (not
@@ -145,6 +146,31 @@ because synthesizing "given this profile and this market, what's missing
 and what's next" is a reasoning task over a handful of aggregated numbers,
 run once per pipeline run, where a token-overlap rule has nothing useful to say.
 
+## Signing in
+
+README's "Signing in" covers setting it up. Keep these true:
+
+- **The button links to `APP_URL`, not a relative path.** The app also answers on
+  its azurecontainerapps.io address, where the flow's cookie would never reach
+  the callback.
+- **Bad configuration hides the button and never stops the app**, so the passcode
+  is always a way in. An empty client ID is "off", not a mistake, and logs nothing.
+- **Microsoft's code stays out of the logs and traces**: uvicorn's access log is
+  off, and both `telemetry.py` and `create_app` leave the callback untraced:
+  FastAPI's own tracing, used when the instrumentation hasn't wrapped the app,
+  ignores the first.
+- **Object IDs are personal.** Guests' come from a `dev` environment secret, never a
+  variable, as Actions prints those in public logs. It reaches Terraform only while
+  every job calling `terraform-deploy.yml` passes `secrets: inherit`; without it the
+  list is silently empty. The Terraform output is sensitive, and `make deploy`
+  silences az, which would print them.
+- **The signing key is a container app secret from a `random_password`**, not in
+  Key Vault: a Terraform-managed vault secret needs data-plane access just to
+  plan, which the pipeline identity lacks.
+- **`settings.sign_in_credential` is apart from `credential`** for its short
+  timeouts; storage and Key Vault keep the SDK's own.
+- `make deploy` sets all of it on the app alone: the jobs have no sign-in.
+
 ## The documents' rules (`integrity.py`)
 
 `from_json` forgives missing fields, so a parse proves little.
@@ -194,7 +220,7 @@ restoring.
 
 `mcp.py` is four read-only tools on appkit's MCP server, which `api/main.py`
 serves at `/mcp` behind its own bearer token (`MCP-TOKEN`, optional: a 404 until
-it is set), outside the passcode-gated routers so neither credential opens the
+it is set), outside the gated routers so neither credential opens the
 other's door. README's "Asking Claude about your career" covers setting it up.
 
 - **Records are sent by the names in `SENT`.** A new field or record type fails
@@ -263,6 +289,7 @@ make lint               # run all pre-commit hooks against every file
 make run                 # serve locally on :8000 against local files
 make pipeline-local       # run the fetch/match/insights pipeline locally
 make digest-preview       # render the weekly email locally, without sending
+make microsoft-sign-in    # print the az commands that set up Microsoft sign-in
 make show                 # print the deployed profile and job cache as JSON
 make build/push/deploy   # build, push and roll out the container image
 make init/fmt/validate/plan/apply  # terraform/ — see terraform/README.md

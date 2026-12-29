@@ -402,7 +402,7 @@ button.primary, .button.primary {
   color: var(--accent-fg);
   border-color: transparent;
 }
-button.primary:hover { filter: brightness(1.08); background: var(--accent); }
+button.primary:hover, .button.primary:hover { filter: brightness(1.08); background: var(--accent); }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 
 label { display: block; margin: 1rem 0 0.35rem; font-size: 0.85rem; font-weight: 500; color: var(--muted); }
@@ -474,8 +474,11 @@ progress {
 }
 .login .card { width: 100%; max-width: 360px; padding: 2rem; text-align: center; }
 .login .brand { justify-content: center; font-size: 1.2rem; margin-bottom: 1.5rem; }
-.login button { width: 100%; justify-content: center; margin-top: 0.75rem; }
-.error { color: var(--bad); margin-top: 0.75rem; font-size: 0.9rem; }
+.login button, .login .button { width: 100%; min-height: 44px; justify-content: center; }
+.login button { margin-top: 0.75rem; }
+.login button:focus-visible, .login .button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.login .or { margin: 0.9rem 0; color: var(--muted); font-size: 0.85rem; }
+.error { color: var(--bad); margin: 0 0 0.9rem; font-size: 0.9rem; }
 
 @media (max-width: 560px) {
   .job { flex-direction: column; }

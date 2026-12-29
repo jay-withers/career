@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 
 from appkit import csrf
 from appkit import manifest as app_manifest
+from appkit.microsoftsignin import CALLBACK_PATH, Refusal
 from fastapi import APIRouter, Form, Request, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
@@ -115,9 +116,26 @@ def _csrf_refusal(request: Request) -> str:
     return "Signing in needs cookies, over https or on localhost."
 
 
+REFUSALS = {
+    Refusal.CANCELLED: "Signing in with Microsoft was cancelled.",
+    Refusal.EXPIRED: "That sign-in expired. Try again.",
+    Refusal.NOT_ALLOWED: "That Microsoft account isn't allowed here.",
+    Refusal.FAILED: "Signing in with Microsoft didn't work. Try again, or use the passcode.",
+}
+
+
+def _login_page(request: Request, error: str = "", code: int = status.HTTP_200_OK) -> Response:
+    # Absolute: the azurecontainerapps.io address answers too, but the callback comes back to
+    # this one and needs the cookie the start sets.
+    microsoft_url = f"{settings().app_url}/login/microsoft" if deps.microsoft.available() else ""
+    return templates.TemplateResponse(
+        request, "login.html", {"error": error, "microsoft_url": microsoft_url}, status_code=code
+    )
+
+
 @public.get("/login", response_class=HTMLResponse, include_in_schema=False)
 def login_form(request: Request) -> Any:
-    return templates.TemplateResponse(request, "login.html", {"error": ""})
+    return _login_page(request)
 
 
 @public.post("/login", include_in_schema=False)
@@ -126,31 +144,28 @@ def login(
 ) -> Any:
     # Before the passcode, so a forged post can't even try one.
     if not csrf.valid(request, csrf_token):
-        return templates.TemplateResponse(
-            request,
-            "login.html",
-            {"error": _csrf_refusal(request)},
-            status_code=status.HTTP_403_FORBIDDEN,
-        )
+        return _login_page(request, _csrf_refusal(request), status.HTTP_403_FORBIDDEN)
     if not deps.check_passcode(passcode):
         # Wrong and unconfigured passcodes get the same message.
-        return templates.TemplateResponse(
-            request,
-            "login.html",
-            {"error": "That is not it."},
-            status_code=status.HTTP_401_UNAUTHORIZED,
-        )
+        return _login_page(request, "That passcode isn't right.", status.HTTP_401_UNAUTHORIZED)
 
     response = RedirectResponse("/", status_code=status.HTTP_303_SEE_OTHER)
-    response.set_cookie(
-        deps.COOKIE_NAME,
-        deps.issue(),
-        max_age=settings().cookie_max_age_seconds,
-        httponly=True,
-        samesite="lax",
-        secure=True,
-    )
+    deps.gate.set_session(response, deps.issue())
     return response
+
+
+@public.get("/login/microsoft", include_in_schema=False)
+def microsoft_start() -> Any:
+    return deps.microsoft.start()
+
+
+@public.get(CALLBACK_PATH, include_in_schema=False)
+def microsoft_callback(request: Request) -> Any:
+    return deps.microsoft.finish(
+        request,
+        to="/",
+        refused=lambda why: _login_page(request, REFUSALS[why], status.HTTP_403_FORBIDDEN),
+    )
 
 
 # --- home ------------------------------------------------------------------

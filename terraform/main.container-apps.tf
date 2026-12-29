@@ -17,8 +17,14 @@ resource "azurerm_container_app" "this" {
     identity_ids = [azurerm_user_assigned_identity.this.id]
   }
 
+  # `make deploy` maps it to MICROSOFT_SIGN_IN_KEY, so it must be applied before that deploy.
+  secret {
+    name  = local.microsoft_sign_in_key_secret
+    value = random_password.microsoft_sign_in_key.result
+  }
+
   ingress {
-    # The passcode gate stands in front of it.
+    # The app's sign-in stands in front of it.
     external_enabled = true
     target_port      = local.target_port
     transport        = "auto"
@@ -49,6 +55,8 @@ resource "azurerm_container_app" "this" {
           value = env.value
         }
       }
+
+      # Microsoft sign-in's are left to `make deploy`: the placeholder has no use for them.
 
       # Read only by the placeholder image, so the probes find it.
       env {
