@@ -5,9 +5,12 @@ from __future__ import annotations
 import random
 import urllib.error
 from collections import Counter
+from collections.abc import Iterator
 from datetime import date
 
+import httpx
 import pytest
+import respx
 from azure.core.exceptions import AzureError, ResourceNotFoundError
 
 from career import advancement, store
@@ -15,10 +18,12 @@ from career import settings as settings_module
 from career.model import (
     Certification,
     JobListing,
+    JobPreferences,
     JobsDocument,
     Profile,
     Role,
 )
+from career.sources import google, reed
 from career.sources.base import listing
 
 from . import fake_storage
@@ -336,3 +341,63 @@ def test_a_save_reported_as_done_is_stored_exactly_once(storage, seed) -> None:
         chaos.step()
     # So a change to the forms can't leave this testing nothing.
     assert chaos.kept and chaos.gone
+
+
+# --- the jobs, when one part of a run fails ------------------------------------------------
+
+
+@pytest.fixture
+def boards(monkeypatch: pytest.MonkeyPatch, storage: Storage) -> Iterator[dict[str, respx.Route]]:
+    """Both boards answering with one new job each, and one already cached from each."""
+    monkeypatch.setenv("JOB_SOURCES", "google,reed")
+    monkeypatch.setenv("SERPAPI_API_KEY", "key")
+    monkeypatch.setenv("REED_API_KEY", "key")
+    settings_module.settings.cache_clear()
+    settings_module.optional_secret.cache_clear()
+    store.save_profile(
+        Profile(roles=(ACME,), preferences=JobPreferences(desired_titles=("Engineer",)))
+    )
+    store.save_jobs(JobsDocument(listings=(_listing("google", "old"), _listing("reed", "old"))))
+    with respx.mock(assert_all_called=False) as web:
+        web.get(google.ACCOUNT_URL).respond(json={"total_searches_left": 250})
+        found = {"job_id": "new", "title": "Google's", "company_name": "Initech"}
+        advert = web.get(reed.DETAILS_URL.format(job_id="new"))
+        advert.respond(json={"jobDescription": "Terraform"})
+        web.get(reed.DETAILS_URL.format(job_id="old")).respond(404)
+        yield {
+            "google": web.get(google.SEARCH_URL).respond(json={"jobs_results": [found]}),
+            "reed": web.get(reed.URL).respond(
+                json={"results": [{"jobId": "new", "jobTitle": "Reed's", "employerName": "Globex"}]}
+            ),
+            "advert": advert,
+        }
+
+
+BOARD_FAULTS = {
+    "timeout": {"side_effect": httpx.ReadTimeout("no reply")},
+    "500": {"return_value": httpx.Response(500)},
+    "not JSON": {"return_value": httpx.Response(200, text="<html>")},
+    "a list": {"return_value": httpx.Response(200, json=["odd"])},
+}
+
+
+@pytest.mark.parametrize("fault", BOARD_FAULTS.values(), ids=BOARD_FAULTS)
+@pytest.mark.parametrize(("down", "up"), [("google", "reed"), ("reed", "google")])
+def test_one_board_failing_keeps_the_others_jobs(boards, down, up, fault) -> None:
+    boards[down].mock(**fault)
+    tab = _crashing_tab("/jobs").press("Refresh now")
+
+    assert tab.response.status_code == 200
+    # The board that answered replaces its own; the one that didn't keeps what it had.
+    assert {(up, "new"), (down, "old")} <= _jobs()
+    assert (down, "new") not in _jobs()
+    assert _names() == ["Acme"]
+
+
+@pytest.mark.parametrize("fault", BOARD_FAULTS.values(), ids=BOARD_FAULTS)
+def test_a_full_advert_that_cannot_be_read_loses_no_jobs(boards, fault) -> None:
+    boards["advert"].mock(**fault)
+    tab = _crashing_tab("/jobs").press("Refresh now")
+
+    assert tab.response.status_code == 200
+    assert {("google", "new"), ("reed", "new")} <= _jobs()

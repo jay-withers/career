@@ -25,6 +25,9 @@ STALE_AFTER = timedelta(days=14)
 # How long an answer to one source's copy of a job covers another source's.
 ANSWER_COVERS_FOR = timedelta(days=30)
 
+# A board that is down, or answers with something other than its usual JSON.
+BOARD_ERRORS = (httpx.HTTPError, ValueError, TypeError, AttributeError)
+
 
 def _configured_sources() -> list[str]:
     return [name.strip() for name in settings().job_sources.split(",") if name.strip()]
@@ -119,7 +122,7 @@ def _fetch_all(preferences: JobPreferences) -> list:
                 continue
             try:
                 listings.extend(fetch(client, preferences))
-            except (httpx.HTTPError, ValueError) as exc:
+            except BOARD_ERRORS as exc:
                 # One source failing shouldn't lose the others' listings.
                 logger.warning("fetching from %s failed: %s", name, exc)
     return listings
@@ -143,7 +146,7 @@ def _fill_descriptions(fetched: list[JobListing], cached: Iterable[JobListing]) 
                         continue
                     logger.warning("fetching %s's full advert failed: %s", listing.key, exc)
                     description = None
-                except httpx.HTTPError as exc:
+                except BOARD_ERRORS as exc:
                     logger.warning("fetching %s's full advert failed: %s", listing.key, exc)
                     description = None
                 if description:
