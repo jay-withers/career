@@ -11,7 +11,7 @@ import pathlib
 import re
 from collections import Counter
 from collections.abc import Callable, Collection
-from typing import Protocol, Self
+from typing import Any, Protocol, Self
 
 from appkit.integrity import IntegrityError
 
@@ -27,6 +27,10 @@ PROFILE_BLOB = "profile.json"
 
 class ConflictError(RuntimeError):
     """The document changed between being read and being written."""
+
+
+class UnconfirmedError(ConflictError):
+    """A write was refused, and what is stored couldn't be read to see if it had landed."""
 
 
 def load_profile() -> tuple[Profile, str | None]:
@@ -55,14 +59,8 @@ def load_profile_raw() -> bytes | None:
     if blob is None:
         path = pathlib.Path(cfg.local_profile_path)
         return path.read_bytes() if path.exists() else None
-
-    from azure.core.exceptions import ResourceNotFoundError
-
-    try:
-        data: bytes = blob.download_blob().readall()
-    except ResourceNotFoundError:
-        return None
-    return data
+    found = _download(blob)
+    return found[0] if found else None
 
 
 def update_profile(change: Callable[[Profile], Profile]) -> Profile:
@@ -137,18 +135,26 @@ def _load[T: _Document](
             logger.info("no local %s yet; starting empty", local_path)
             return empty_type(), None
         return empty_type.from_json(path.read_text(encoding="utf-8")), None
+    found = _download(blob)
+    if found is None:
+        logger.info("no %s blob yet; starting empty", blob_name)
+        return empty_type(), None
+    raw, etag = found
+    return empty_type.from_json(raw.decode("utf-8")), etag
 
+
+def _download(blob: Any) -> tuple[bytes, str] | None:
+    """The blob's bytes and ETag, or None if it has never been written."""
     from azure.core.exceptions import ResourceNotFoundError
 
     try:
         stream = blob.download_blob()
-        raw = stream.readall()
-    except ResourceNotFoundError:
-        logger.info("no %s blob yet; starting empty", blob_name)
-        return empty_type(), None
-
-    etag = stream.properties.etag
-    return empty_type.from_json(raw.decode("utf-8")), etag
+        return stream.readall(), stream.properties.etag
+    except ResourceNotFoundError as exc:
+        # A missing container is a 404 too, and must not read as a first run.
+        if getattr(exc, "error_code", None) != "BlobNotFound":
+            raise
+        return None
 
 
 def _save(
@@ -202,17 +208,27 @@ def _update[T](
     change: Callable[[T], T],
     check: Callable[[T], list[str]],
 ) -> T:
-    """Read, apply `change`, write, retrying once if the document moved.
+    """Read, apply `change`, write, retrying once if another writer moved the document.
 
-    `change` must be pure: on a conflict it runs a second time.
+    `change` must be pure: on a conflict it can run a second time.
     """
+    document, etag = load()
     for attempt in (1, 2):
-        document, etag = load()
         already = check(document)
         updated = change(document)
         try:
             save(updated, etag, tolerated=already)
-        except ConflictError:
+        except ConflictError as conflict:
+            try:
+                document, etag = load()
+            except Exception as exc:
+                if attempt == 2:
+                    raise UnconfirmedError(str(conflict)) from exc
+                raise
+            # Azure's library retries a write whose reply was lost, and is refused by its own.
+            if document == updated:
+                logger.warning("the write was refused, but it had already been stored")
+                return updated
             if attempt == 2:
                 raise
             logger.warning("document changed under us, retrying against the newer one")

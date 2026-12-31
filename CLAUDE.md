@@ -54,7 +54,11 @@ SQLite, not Postgres. `src/career/store.py` reads each one whole and writes
 it back whole, with an ETag precondition for concurrency (adapted from
 `jay-withers/health`'s `store.py`) and a local-file fallback when no blob
 container is configured, which is what makes `make run` and the test suite
-work with no Azure involved. Two documents rather than one because they
+work with no Azure involved. A refused write is first checked for being our
+own, landed with its reply lost, before it counts as a conflict; and only a
+blob never written reads as empty, so a missing container raises.
+`tests/test_store_faults.py` and `tests/test_save_journeys.py` cover both, over
+`tests/fake_storage.py`. Two documents rather than one because they
 change on different triggers and at different trust levels: `Profile` is
 edited by hand through the UI and irreplaceable if lost (its storage account
 carries `prevent_destroy`, see `terraform/main.storage.tf`); `JobsDocument`
@@ -417,3 +421,8 @@ them again.
   an unauthenticated server on localhost, every request here needs a token no
   browser holds, and a host list would have to track both the custom domain and
   the default FQDN.
+- A save whose reply is lost, with another writer saving before Azure's library
+  retries it (about 15 seconds), can be applied twice: an add is stored twice, a
+  delete says nothing was deleted. Closing it needs an id stored with every
+  save, too much for one user; seeing it happen would change that. The `xfail`s
+  in `tests/test_save_journeys.py` pin it.
