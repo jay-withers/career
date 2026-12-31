@@ -214,8 +214,13 @@ def _update[T](
         updated = change(document)
         try:
             save(updated, etag, tolerated=already)
-        except ConflictError:
-            document, etag = load()
+        except ConflictError as conflict:
+            try:
+                document, etag = load()
+            except Exception as exc:
+                if attempt == 2:
+                    raise conflict from exc
+                raise
             # Azure's library retries a write whose reply was lost, and is refused by its own.
             if document == updated:
                 logger.warning("the write was refused, but it had already been stored")

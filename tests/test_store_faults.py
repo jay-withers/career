@@ -148,6 +148,27 @@ def test_two_conflicts_in_a_row_are_not_reported_as_a_save(storage) -> None:
     assert _names() == ["Theirs", "Theirs too", "A third", "A fourth"]
 
 
+@pytest.mark.parametrize("fault", [times_out, refuses(503, "ServerBusy")], ids=["timeout", "503"])
+def test_two_conflicts_then_a_failed_reread_still_give_back_the_form(storage, fault) -> None:
+    store.save_profile(Profile())
+    tab = _crashing_tab("/profile/roles")
+
+    def then_reads_fail(_request: object) -> None:
+        # One read's worth of tries, so that the page itself can be shown.
+        storage.before += [("GET", PROFILE, fault)] * 4
+
+    for name in ("Theirs", "Theirs too"):
+        _another_writer_adds(storage, name)
+    storage.after += [
+        ("PUT", PROFILE, lambda _request: None),
+        ("PUT", PROFILE, then_reads_fail),
+    ]
+    tab.press("Add role", ADDS[0][2])
+
+    assert tab.response.status_code == 409
+    assert tab.form("Add role").fields["title"] == "Lead"
+
+
 # --- storage that fails -----------------------------------------------------------------
 
 
