@@ -167,6 +167,8 @@ def test_two_conflicts_then_a_failed_reread_still_give_back_the_form(storage, fa
 
     assert tab.response.status_code == 409
     assert tab.form("Add role").fields["title"] == "Lead"
+    assert "may have been saved" in tab.response.text
+    assert "was not saved" not in tab.response.text
 
 
 # --- storage that fails -----------------------------------------------------------------

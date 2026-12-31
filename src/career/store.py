@@ -29,6 +29,10 @@ class ConflictError(RuntimeError):
     """The document changed between being read and being written."""
 
 
+class UnconfirmedError(ConflictError):
+    """A write was refused, and what is stored couldn't be read to see if it had landed."""
+
+
 def load_profile() -> tuple[Profile, str | None]:
     cfg = settings()
     return _load(cfg.profile_container_url, PROFILE_BLOB, cfg.local_profile_path, Profile)
@@ -219,7 +223,7 @@ def _update[T](
                 document, etag = load()
             except Exception as exc:
                 if attempt == 2:
-                    raise conflict from exc
+                    raise UnconfirmedError(str(conflict)) from exc
                 raise
             # Azure's library retries a write whose reply was lost, and is refused by its own.
             if document == updated:

@@ -108,6 +108,15 @@ def create_app() -> FastAPI:
         logger.error("write refused: %s", exc)
         return await refuse(request, f"Not saved: {exc}", status.HTTP_422_UNPROCESSABLE_CONTENT)
 
+    @app.exception_handler(store.UnconfirmedError)
+    async def _unconfirmed(request: Request, exc: store.UnconfirmedError) -> Response:
+        logger.warning("can't tell whether a write landed: %s", exc)
+        return await refuse(
+            request,
+            "This may have been saved, but storage isn't answering. Check before trying again.",
+            status.HTTP_409_CONFLICT,
+        )
+
     @app.exception_handler(store.ConflictError)
     async def _conflict(request: Request, exc: store.ConflictError) -> Response:
         """A write that lost its race twice: surfaced, as only the person can re-enter it."""
