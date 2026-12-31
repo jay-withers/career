@@ -54,7 +54,8 @@ __pycache__/
 
 # The career profile and cached job listings, when running without a storage
 # account configured (see store.py's local-file fallback).
-.career-profile.json
+# The `*` also covers what a killed `make restore-local` can leave beside it.
+.career-profile.json*
 .career-jobs.json
 
 # `make digest-preview` output

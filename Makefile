@@ -35,11 +35,18 @@ lint: ## Run every pre-commit hook against every file
 	pre-commit run --all-files
 
 # No Azure: each document falls back to a local file.
+# This machine only (BIND= changes it): that passcode is public, and a restored profile is
+# the real one. The URLs are cleared so an edit here never reaches the live one.
 run: ## Serve locally on PORT (default 8000) against local files
-	APP_PASSCODE=$${APP_PASSCODE:-local} uv run career serve --reload --port "$(or $(PORT),8000)"
+	PROFILE_CONTAINER_URL= JOBS_CONTAINER_URL= APP_PASSCODE=$${APP_PASSCODE:-local} uv run career serve --reload --host "$(or $(BIND),127.0.0.1)" --port "$(or $(PORT),8000)"
 
 seed: ## Write synthetic profile/job data to the local files (pass FORCE=1 to overwrite)
 	PROFILE_CONTAINER_URL= JOBS_CONTAINER_URL= uv run career seed $(if $(FORCE),--force)
+
+# Asks for the owner's age key, so it is never on a command line. Then `make run`.
+restore-local: ## Decrypt a downloaded backup into the local profile (FILE=profile.json.age, FORCE=1 to replace)
+	@if [ -z "$(FILE)" ]; then echo "error: pass FILE=/path/to/profile.json.age" >&2; exit 1; fi
+	PROFILE_CONTAINER_URL= JOBS_CONTAINER_URL= uv run career restore "$(FILE)" $(if $(FORCE),--force)
 
 # Against the real blobs: needs Storage Blob Data Contributor on both containers.
 show: ## Print the deployed profile and job cache as JSON

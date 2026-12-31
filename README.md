@@ -174,19 +174,26 @@ key straight into Key Vault. `make secrets` prints all three commands. Do it
 **before** a release with the backup job deploys: the job's selfcheck checks
 them, so a missing one fails the smoke test and rolls the release back.
 
-**Restoring.** Download a copy from the R2 dashboard. Put the private key in a
-file outside any repository (`cat > ~/backup.key`, paste, Ctrl+D; never `echo`
-it, where shell history keeps it), then:
+**Restoring.** Download the newest `profile.json.age` from `daily/career/<UTC timestamp>/` in the R2 bucket
+`jw-app-backups` (Cloudflare dashboard). In a checkout of this repo that has had `make install`,
+run this and paste the key from your password manager when asked:
 
 ```bash
-mise exec age@latest -- age -d -i ~/backup.key -o profile.json profile.json.age
-LOCAL_PROFILE_PATH=profile.json uv run career show | head -1
-rm ~/backup.key
+make restore-local FILE=~/Downloads/profile.json.age
+make run
 ```
 
-Put it back with `az storage blob upload --auth-mode login --overwrite` into
-the `profile` container (`make show` reads it), or into a new storage account
-after a rebuild.
+`FORCE=1` replaces a local profile that's already there. It checks the file first and writes
+nothing if it's bad, and the key is never saved or shown. This needs no cloud. What you
+change then stays on the laptop.
+
+Only the profile comes back: any local job list stays as it was until you refresh it.
+
+To put it back, first check the live profile (`make show`) for anything newer than the
+backup, as this replaces the whole profile. Then upload the file the restore named
+(`.career-profile.json` unless `LOCAL_PROFILE_PATH` says otherwise) as `profile.json`
+with `az storage blob upload --auth-mode login --overwrite` into the `profile` container (after a
+rebuild, the new account's), and delete the local file: it is your real profile, unencrypted.
 
 ## Signing in
 
@@ -350,7 +357,7 @@ src/career/
   telemetry.py    # Application Insights, configured at start-up and flushed before exit
   sources/        # one adapter per job board: google (on by default) and reed (off)
   api/            # FastAPI app: sign-in gate, routes, server-rendered Jinja2 templates
-  cli.py          # career serve|pipeline|digest|show|seed|selfcheck
+  cli.py          # career serve|pipeline|digest|show|seed|backup|restore|selfcheck
 tests/            # pytest, mirroring the modules above
 terraform/        # this project's own infrastructure — see terraform/README.md
 Dockerfile

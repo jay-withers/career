@@ -1,4 +1,4 @@
-"""One entrypoint: `career serve|pipeline|digest|show|seed|backup|selfcheck`.
+"""One entrypoint: `career serve|pipeline|digest|show|seed|backup|restore|selfcheck`.
 
 `seed` refuses to run while the container URLs are set: it writes invented
 data. Terraform sets only `args`, never `command`.
@@ -65,6 +65,10 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("backup", help="copy the profile to R2, encrypted, and verify the copy restores")
 
+    restore = sub.add_parser("restore", help="decrypt a downloaded backup into the local profile")
+    restore.add_argument("path", help="path to profile.json.age")
+    restore.add_argument("--force", action="store_true", help="replace an existing local profile")
+
     sub.add_parser(
         "selfcheck", help="check settings, secrets and storage as a job would, doing nothing"
     )
@@ -87,6 +91,10 @@ def main(argv: list[str] | None = None) -> int:
             from . import backup
 
             return backup.run()
+        if args.command == "restore":
+            from . import restore as restoring
+
+            return restoring.run(args.path, force=args.force)
         if args.command == "selfcheck":
             from . import selfcheck
 
