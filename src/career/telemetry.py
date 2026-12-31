@@ -3,7 +3,8 @@
 Off without `APPLICATIONINSIGHTS_CONNECTION_STRING`. Narrower than the distro's
 defaults for the shared ingestion quota: only the `career` logger, no
 performance counters or live metrics, and the probes aren't traced. Nor is
-Microsoft's callback, as a trace has the query string and so its code.
+Microsoft's callback or SerpApi, as a trace has the query string and so the
+code or key in it.
 """
 
 from __future__ import annotations
@@ -35,6 +36,8 @@ def configure(role: str) -> bool:
     os.environ.setdefault(
         "OTEL_PYTHON_FASTAPI_EXCLUDED_URLS", "healthz,readyz,login/microsoft/callback"
     )
+    # SerpApi takes its key in the query.
+    os.environ.setdefault("OTEL_PYTHON_HTTPX_EXCLUDED_URLS", r"serpapi\.com")
 
     # Lazy, so the tests need neither the SDK nor a connection string.
     from azure.monitor.opentelemetry import configure_azure_monitor

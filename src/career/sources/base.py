@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from typing import Any
 
+import httpx
+
 from ..model import JobListing
 
 
@@ -40,3 +42,9 @@ def listing(
         salary_min=salary_min,
         salary_max=salary_max,
     )
+
+
+def failure(exc: Exception) -> str:
+    """What to log of a failed call. The message of httpx has the URL, and so SerpApi's key."""
+    status = f" {exc.response.status_code}" if isinstance(exc, httpx.HTTPStatusError) else ""
+    return f"{type(exc).__name__}{status}"

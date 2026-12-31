@@ -22,7 +22,7 @@ import httpx
 
 from ..model import JobListing, JobPreferences
 from ..settings import optional_secret, settings
-from .base import listing
+from .base import failure, listing
 
 logger = logging.getLogger(__name__)
 
@@ -193,7 +193,7 @@ def fetch(client: httpx.Client, preferences: JobPreferences) -> list[JobListing]
                 body = response.json()
             except (httpx.HTTPError, ValueError) as exc:
                 # A rate limit or outage would fail every later search too, so stop.
-                logger.warning("google: a search failed, keeping what was found: %s", exc)
+                logger.warning("google: a search failed, keeping what was found: %s", failure(exc))
                 failed = True
                 break
             # "No results" is a 200 with an `error`, and isn't charged.

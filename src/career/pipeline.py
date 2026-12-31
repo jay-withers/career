@@ -16,6 +16,7 @@ from .matching import score_all
 from .model import JobListing, JobPreferences, JobsDocument
 from .settings import settings
 from .sources import DESCRIBERS, PARTIAL, REGISTRY
+from .sources.base import failure
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +125,7 @@ def _fetch_all(preferences: JobPreferences) -> list:
                 listings.extend(fetch(client, preferences))
             except BOARD_ERRORS as exc:
                 # One source failing shouldn't lose the others' listings.
-                logger.warning("fetching from %s failed: %s", name, exc)
+                logger.warning("fetching from %s failed: %s", name, failure(exc))
     return listings
 
 
@@ -144,10 +145,14 @@ def _fill_descriptions(fetched: list[JobListing], cached: Iterable[JobListing]) 
                         # Search still returns it, but the advert has been taken down.
                         logger.info("%s's advert has been withdrawn; skipping it", listing.key)
                         continue
-                    logger.warning("fetching %s's full advert failed: %s", listing.key, exc)
+                    logger.warning(
+                        "fetching %s's full advert failed: %s", listing.key, failure(exc)
+                    )
                     description = None
                 except BOARD_ERRORS as exc:
-                    logger.warning("fetching %s's full advert failed: %s", listing.key, exc)
+                    logger.warning(
+                        "fetching %s's full advert failed: %s", listing.key, failure(exc)
+                    )
                     description = None
                 if description:
                     listing = replace(listing, description=description, full_description=True)

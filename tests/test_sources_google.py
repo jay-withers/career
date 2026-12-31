@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from datetime import date
 
 import httpx
@@ -286,3 +289,72 @@ def test_fetch_keeps_what_it_found_when_a_later_search_fails(key: None) -> None:
     assert [listing.external_id for listing in listings] == ["a"]
     # A rate limit would fail the rest too, so it stops searching.
     assert search.call_count == 2
+
+
+@pytest.mark.parametrize("url", [google.ACCOUNT_URL, google.SEARCH_URL])
+@respx.mock
+def test_a_refused_call_does_not_log_the_key(monkeypatch, caplog, url) -> None:
+    from career import pipeline
+
+    monkeypatch.setenv("SERPAPI_API_KEY", "the-key")
+    settings_module.optional_secret.cache_clear()
+    respx.get(google.ACCOUNT_URL).mock(return_value=_account())
+    respx.get(google.SEARCH_URL).mock(return_value=_page())
+    respx.get(url).mock(return_value=httpx.Response(429))
+
+    pipeline._fetch_all(JobPreferences(desired_titles=("DevOps Engineer",)))
+
+    assert respx.calls.last.request.url.params["api_key"] == "the-key"
+    assert "the-key" not in caplog.text
+    assert "HTTPStatusError 429" in caplog.text
+
+
+TRACED = """
+import sys, types
+distro = types.ModuleType("azure.monitor.opentelemetry")
+distro.configure_azure_monitor = lambda **_: None
+sys.modules["azure.monitor.opentelemetry"] = distro
+
+from career import telemetry
+assert telemetry.configure("pipeline")
+
+import httpx, respx
+from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+from career.model import JobPreferences
+from career.sources import google, reed
+
+spans = InMemorySpanExporter()
+provider = TracerProvider()
+provider.add_span_processor(SimpleSpanProcessor(spans))
+HTTPXClientInstrumentor().instrument(tracer_provider=provider)
+with respx.mock, httpx.Client() as client:
+    respx.get(google.ACCOUNT_URL).respond(json={"total_searches_left": 250})
+    search = respx.get(google.SEARCH_URL).respond(json={})
+    google.fetch(client, JobPreferences(desired_titles=("DevOps Engineer",)))
+    assert search.called
+    respx.get(reed.URL).respond(json={})
+    client.get(reed.URL)
+print([dict(span.attributes) for span in spans.get_finished_spans()])
+"""
+
+
+def test_the_key_stays_out_of_the_traces() -> None:
+    """In its own process, as the instrumentation patches httpx for good."""
+    connection = "InstrumentationKey=00000000-0000-0000-0000-000000000000"
+    traced = subprocess.run(
+        [sys.executable, "-W", "ignore", "-c", TRACED],
+        env={
+            **os.environ,
+            "APPLICATIONINSIGHTS_CONNECTION_STRING": connection,
+            "SERPAPI_API_KEY": "the-key",
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert traced.returncode == 0, traced.stderr
+    assert "reed.co.uk" in traced.stdout
+    assert "the-key" not in traced.stdout
