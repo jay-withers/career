@@ -11,7 +11,7 @@ import respx
 
 from career import settings as settings_module
 from career.model import JobPreferences
-from career.sources import google
+from career.sources import google, reed
 
 FAREHAM = {"canonical_name": "Fareham,England,United Kingdom", "country_code": "GB"}
 
@@ -356,5 +356,5 @@ def test_the_key_stays_out_of_the_traces() -> None:
         text=True,
     )
     assert traced.returncode == 0, traced.stderr
-    assert "reed.co.uk" in traced.stdout
+    assert reed.URL in traced.stdout
     assert "the-key" not in traced.stdout
