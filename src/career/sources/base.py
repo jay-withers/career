@@ -22,15 +22,18 @@ def listing(
     salary_min: float | None = None,
     salary_max: float | None = None,
 ) -> JobListing:
-    """Build a `JobListing` with `fetched_at` stamped now, in UTC; salary defaults to not stated."""
+    """Build a `JobListing` with `fetched_at` stamped now, in UTC; salary defaults to not stated.
+
+    A board can send null for any text.
+    """
     return JobListing(
         source=source,
         external_id=external_id,
-        title=title,
-        company=company,
-        location=location,
-        url=url,
-        description=description,
+        title=title or "",
+        company=company or "",
+        location=location or "",
+        url=url or "",
+        description=description or "",
         posted_date=posted_date,
         fetched_at=datetime.now(UTC),
         raw_payload=raw_payload,
