@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 
@@ -56,6 +57,7 @@ class _FakeBlob:
 
     def __init__(self, content: bytes | None = None, error: Exception | None = None) -> None:
         self.content = content
+        self.properties = SimpleNamespace(etag='"0x1"')
         self.error = error
 
     def download_blob(self) -> _FakeBlob:
@@ -64,7 +66,9 @@ class _FakeBlob:
         if self.error is not None:
             raise self.error
         if self.content is None:
-            raise ResourceNotFoundError("no such blob")
+            missing = ResourceNotFoundError("no such blob")
+            missing.error_code = "BlobNotFound"  # type: ignore[attr-defined]
+            raise missing
         return self
 
     def readall(self) -> bytes:
