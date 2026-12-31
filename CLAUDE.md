@@ -38,8 +38,8 @@ account. That has two consequences that matter more here than in most:
 
 Python/FastAPI, server-rendered Jinja2 (no SPA, no build step) — a personal
 tool with occasional data entry and a job review queue doesn't need one.
-One package, one image, seven CLI subcommands (`career serve|pipeline|
-digest|show|seed|backup|selfcheck`, see `src/career/cli.py`); Terraform sets
+One package, one image, eight CLI subcommands (`career serve|pipeline|
+digest|show|seed|backup|restore|selfcheck`, see `src/career/cli.py`); Terraform sets
 no `command` on the container app or any of its three jobs, only `args`, so
 the Dockerfile's
 `ENTRYPOINT` is the single source of truth for the executable's name (see

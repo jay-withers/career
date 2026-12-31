@@ -172,6 +172,9 @@ def _save(
     if blob is None:
         path = pathlib.Path(local_path)
         tmp = path.with_suffix(path.suffix + ".tmp")
+        # Only its owner may read it: after a restore it is the real profile.
+        tmp.unlink(missing_ok=True)
+        tmp.touch(mode=0o600)
         tmp.write_text(body, encoding="utf-8")
         tmp.replace(path)
         return None
