@@ -115,10 +115,17 @@ pages per desired title, and `fetch` reads this month's usage from
 SerpApi's free Account API first and spends no more than
 `google_jobs_monthly_searches` (200). An unreadable usage means no search.
 Google's description is usually the whole advert, so it has no describer.
+With "Contract only" set, each title's search has "contract" added to it.
 
-Reed (keyed, queried from the job preferences so location/distance/salary
-are filtered server-side) stays registered but off: `JOB_SOURCES=google,reed`
-turns it back on. Its search returns only a ~450-character snippet of each
+**A listing's contract type is worked out when it is read** (`contract.py`),
+like its work arrangement, never stored: a label in the advert first, then an
+offer of either, the board's own field, the title, and what the advert says of
+this role. When unsure it answers nothing, and the job stays: a wrong answer
+hides a job, no answer only leaves one visible.
+
+Reed (keyed, queried from the job preferences so location, distance, salary
+and contract type are filtered server-side) stays registered but off:
+`JOB_SOURCES=google,reed` turns it back on. Its search returns only a ~450-character snippet of each
 advert, so the pipeline fetches each listing's full advert once from Reed's
 per-job endpoint (`sources/__init__.py`'s `DESCRIBERS`,
 `pipeline._fill_descriptions`). Either source degrades to contributing
@@ -179,9 +186,9 @@ README's "Signing in" covers setting it up. Keep these true:
 
 `from_json` forgives missing fields, so a parse proves little.
 `integrity.check_profile` (a role ends after it starts, a certification
-expires after it was issued, a known work arrangement, non-negative finite
-salary and distance) and `integrity.check_jobs` (one listing per source and
-board id, a known status) are the rules. `store.update_profile`/`update_jobs`
+expires after it was issued, a known work arrangement and contract type,
+non-negative finite salary and distance) and `integrity.check_jobs` (one
+listing per source and board id, a known status) are the rules. `store.update_profile`/`update_jobs`
 refuse a change that adds a problem, tolerating one already stored so a
 document never goes read-only. The deploy selfcheck runs appkit's round trip
 against the live profile (will this release drop a stored value?) and not the
@@ -236,7 +243,8 @@ other's door. README's "Asking Claude about your career" covers setting it up.
 - **The tools show what the pages show**: roles and certifications in the pages'
   order (`forms.newest_first`), links through `web_link`, the new jobs the
   preferences exclude left out unless asked for, and each job's work
-  arrangement, miles from home and score breakdown against the profile now.
+  arrangement, contract type, miles from home and score breakdown against the
+  profile now.
 - `job_listings` sends cards without the advert's text, which `job_listing`
   sends one job at a time: a page of whole adverts would be most of a reply.
 - `optional_secret` caches, the finding that there is no token included, so a
