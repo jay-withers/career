@@ -2,6 +2,7 @@
     <style> blocks and modern layout. Light theme, since a client's dark
     mode inverts it anyway. -#}
 {% set labels = {"remote": "Remote", "hybrid": "Hybrid", "onsite": "On-site"} %}
+{% set contracts = {"permanent": "Permanent", "contract": "Contract", "both": "Permanent or contract"} %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -35,6 +36,7 @@
           {% for listing in shown %}
             {% set score = listing.match_score %}
             {% set arrangement = listing | work_arrangement %}
+            {% set contract = listing | contract_type %}
             <tr>
               <td style="padding:0 0 10px;">
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff; border:1px solid #e3e5ea; border-radius:12px;">
@@ -43,7 +45,7 @@
                       {% set link = listing.url | web_link %}
                       {% if link %}<a href="{{ link }}" style="color:#1a1c22; font-weight:600; font-size:16px; text-decoration:none;">{{ listing.title }}</a>{% else %}<span style="color:#1a1c22; font-weight:600; font-size:16px;">{{ listing.title }}</span>{% endif %}
                       <div style="color:#6a6f7c; font-size:14px; margin-top:2px;">
-                        {{ listing.company }}{% if listing.location %} &middot; {{ listing.location }}{% endif %}{% if arrangement and labels[arrangement] | lower not in listing.location | lower %} &middot; {{ labels[arrangement] }}{% endif %}
+                        {{ listing.company }}{% if listing.location %} &middot; {{ listing.location }}{% endif %}{% if arrangement and labels[arrangement] | lower not in listing.location | lower %} &middot; {{ labels[arrangement] }}{% endif %}{% if contract %} &middot; {{ contracts[contract] }}{% endif %}
                       </div>
                       {% if listing.salary_min or listing.salary_max %}
                         <div style="color:#6a6f7c; font-size:14px; margin-top:2px;">

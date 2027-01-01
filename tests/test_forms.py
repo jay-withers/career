@@ -187,6 +187,32 @@ def test_an_unknown_work_arrangement_is_refused_not_guessed() -> None:
     assert tab.response.status_code == 422
 
 
+def test_the_contract_type_opens_on_any() -> None:
+    page = _tab("/profile/preferences").text
+    _, _, after = page.partition('<select id="contract_type"')
+    options = re.findall(
+        r'<option value="(\w+)" (selected)?>([^<]+)<', after.partition("</select>")[0]
+    )
+    assert options == [
+        ("any", "selected", "Any"),
+        ("permanent", "", "Permanent only"),
+        ("contract", "", "Contract only"),
+    ]
+
+
+def test_a_chosen_contract_type_is_saved() -> None:
+    tab = _tab("/profile/preferences").press("Save", {"contract_type": "contract"})
+    assert _profile().preferences.contract_type == "contract"
+    assert '<option value="contract" selected>' in tab.text
+
+
+def test_an_unknown_contract_type_is_refused_not_guessed() -> None:
+    tab = _tab("/profile/preferences").press("Save", {"contract_type": "sometimes"})
+    assert tab.response.status_code == 422
+    assert "Pick a contract type from the list." in tab.text
+    assert _profile().preferences.contract_type == "any"
+
+
 def test_a_salary_stored_before_it_was_checked_still_opens_the_page() -> None:
     nan = Profile(preferences=JobPreferences(min_salary=float("nan")))
     store.save_profile(nan, tolerated=["preferences.min_salary: not a non-negative number"])
@@ -212,6 +238,12 @@ def test_a_changed_work_arrangement_is_named_as_the_list_does() -> None:
     stale = _tab("/profile/preferences")
     _tab("/profile/preferences").press("Save", {"work_arrangement": "remote"})
     assert "Work arrangement is now Fully remote only" in stale.press("Save").text
+
+
+def test_a_changed_contract_type_is_named_as_the_list_does() -> None:
+    stale = _tab("/profile/preferences")
+    _tab("/profile/preferences").press("Save", {"contract_type": "permanent"})
+    assert "Contract type is now Permanent only" in stale.press("Save").text
 
 
 def test_an_out_of_date_page_counts_as_unsaved_only_with_something_typed() -> None:
@@ -369,6 +401,18 @@ def test_a_blank_name_already_stored_still_loads_and_can_be_deleted() -> None:
 
 
 # --- job status ---------------------------------------------------------------------
+
+
+def test_a_job_card_says_its_contract_type_when_known() -> None:
+    words = {"1": "Permanent role.", "2": "6 month contract.", "3": "Permanent or contract."}
+    listings = [_listing(n, description=said) for n, said in words.items()]
+    store.save_jobs(JobsDocument(listings=(*listings, _listing("4"))))
+    chips = re.findall(r'<span class="chip">([^<]*)</span>', _tab("/jobs").text)
+    assert [c for c in chips if c != "Southampton"] == [
+        "Permanent",
+        "Contract",
+        "Permanent or contract",
+    ]
 
 
 def test_a_job_whose_id_has_a_slash_can_be_moved_and_put_back() -> None:

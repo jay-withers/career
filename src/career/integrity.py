@@ -12,7 +12,7 @@ import math
 from collections import Counter
 from typing import Any
 
-from .model import WORK_ARRANGEMENTS, JobsDocument, Profile
+from .model import CONTRACT_TYPES, WORK_ARRANGEMENTS, JobsDocument, Profile
 
 __all__ = [
     "LISTING_STATUSES",
@@ -72,6 +72,8 @@ def check_profile(profile: Profile) -> list[str]:
     preferences = profile.preferences
     if preferences.work_arrangement not in WORK_ARRANGEMENTS:
         problems.append("preferences.work_arrangement: not one of " + "/".join(WORK_ARRANGEMENTS))
+    if preferences.contract_type not in CONTRACT_TYPES:
+        problems.append("preferences.contract_type: not one of " + "/".join(CONTRACT_TYPES))
     for name in ("min_salary", "max_distance_miles"):
         value = getattr(preferences, name)
         if value is not None and not _non_negative(value):

@@ -19,7 +19,7 @@ from fastapi import Depends, Request, status
 
 from ..distance import find_known_place
 from ..links import web_link
-from ..model import WORK_ARRANGEMENTS, Certification, JobPreferences, Role
+from ..model import CONTRACT_TYPES, WORK_ARRANGEMENTS, Certification, JobPreferences, Role
 
 
 class InvalidInput(Exception):
@@ -179,9 +179,12 @@ PREFERENCE_TAGS = {
 
 
 ARRANGEMENTS = {"any": "Any", "hybrid": "Remote or hybrid", "remote": "Fully remote only"}
+CONTRACTS = {"any": "Any", "permanent": "Permanent only", "contract": "Contract only"}
+CHOICES = {"work_arrangement": ARRANGEMENTS, "contract_type": CONTRACTS}
 
 PREFERENCE_BOXES = {
     "work_arrangement": "Work arrangement",
+    "contract_type": "Contract type",
     "min_salary": "Minimum salary",
     "home_location": "Home location",
     "max_distance_miles": "Maximum distance",
@@ -206,8 +209,9 @@ def preferences(form: Mapping[str, str], stored: JobPreferences) -> JobPreferenc
     """
     now = boxes(stored)
     typed = {name: form[name] for name in now if name in form and form[name] != now[name]}
+    shown = {name: CHOICES.get(name, {}).get(value, value) for name, value in now.items()}
     changed = [
-        f"{PREFERENCE_BOXES[name]} is now {ARRANGEMENTS.get(now[name], now[name]) or 'blank'}"
+        f"{PREFERENCE_BOXES[name]} is now {shown[name] or 'blank'}"
         for name in typed
         if form.get(f"was_{name}", now[name]) != now[name]
     ]
@@ -230,6 +234,10 @@ def preferences(form: Mapping[str, str], stored: JobPreferences) -> JobPreferenc
         if arrangement not in WORK_ARRANGEMENTS:
             raise InvalidInput("Pick a work arrangement from the list.")
         changes["work_arrangement"] = arrangement
+    if (contract := typed.get("contract_type")) is not None:
+        if contract not in CONTRACT_TYPES:
+            raise InvalidInput("Pick a contract type from the list.")
+        changes["contract_type"] = contract
     if (salary := typed.get("min_salary")) is not None:
         changes["min_salary"] = _number(salary, "Minimum salary")
     if (distance := typed.get("max_distance_miles")) is not None:

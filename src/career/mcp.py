@@ -13,6 +13,7 @@ from pydantic import Field
 
 from . import store
 from .api.forms import newest_first
+from .contract import contract_type
 from .distance import distance_miles
 from .links import web_link
 from .matching import Breakdown, Check, breakdown, is_excluded, work_arrangement
@@ -52,6 +53,7 @@ SENT: dict[type, tuple[str, ...]] = {
         "desired_titles",
         "desired_locations",
         "work_arrangement",
+        "contract_type",
         "excluded_companies",
         "required_keywords",
         "min_salary",
@@ -190,7 +192,7 @@ def job_listings(
         by_status=dict(Counter(listing.status for listing in jobs.listings)),
         excluded_not_shown=len(matching) - len(shown),
     )
-    # Only for the page sent: reading every advert for its work arrangement is most of a call.
+    # Only for the page sent: reading every advert for these is most of a call.
     home = profile.preferences.usable().home_location
     for card, listing in zip(page["listings"], shown[offset : offset + limit], strict=True):
         card.update(_worked_out(listing, home))
@@ -240,6 +242,7 @@ def _worked_out(listing: JobListing, home: str) -> dict[str, Any]:
     return {
         "url": web_link(listing.url),
         "work_arrangement": work_arrangement(listing),
+        "contract_type": contract_type(listing),
         "miles_from_home": None if miles is None else round(miles),
         "excluded": is_excluded(listing),
     }

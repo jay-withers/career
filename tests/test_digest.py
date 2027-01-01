@@ -65,6 +65,17 @@ def test_digest_lists_only_this_weeks_unreviewed_matches_best_first() -> None:
     assert "https://career.jaywithers.uk/jobs" in result.text
 
 
+def test_digest_says_a_known_contract_type() -> None:
+    contract = replace(_listing("c"), description="A 6 month contract.")
+    jobs = JobsDocument(listings=(contract, _listing("silent")))
+
+    result = digest.build_digest(PROFILE, jobs, NOW)
+
+    assert "Job c - Acme, Southampton (Hybrid), Contract\n" in result.text
+    assert "Job silent - Acme, Southampton (Hybrid)\n" in result.text
+    assert result.html.count("&middot; Contract") == 1
+
+
 def test_digest_still_goes_out_on_a_quiet_week() -> None:
     result = digest.build_digest(PROFILE, JobsDocument(), NOW)
 

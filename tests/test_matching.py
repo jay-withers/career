@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 
-from career.matching import score, score_all, work_arrangement
+from career.matching import breakdown, is_excluded, score, score_all, work_arrangement
 from career.model import JobListing, JobPreferences, Profile, Role
 
 
@@ -224,6 +224,51 @@ def test_score_excludes_only_on_site_when_remote_or_hybrid() -> None:
     assert remote > 0.0
     # Most listings don't say either way; that mustn't read as on-site.
     assert unstated > 0.0
+
+
+def _contract_check(wanted: str, description: str) -> tuple[str, str] | None:
+    preferences = JobPreferences(desired_titles=("Engineer",), contract_type=wanted)
+    checks = breakdown(_listing("Engineer", description), Profile(preferences=preferences)).checks
+    return next(((c.status, c.detail) for c in checks if c.name == "Contract type"), None)
+
+
+def _excluded_for(wanted: str, description: str) -> tuple[str, ...]:
+    preferences = JobPreferences(desired_titles=("Engineer",), contract_type=wanted)
+    (scored,) = score_all((_listing("Engineer", description),), Profile(preferences=preferences))
+    return scored.match_reasons if is_excluded(scored) else ()
+
+
+CONTRACT, PERMANENT = "A 6 month contract.", "A permanent role."
+EITHER, SILENT = "Permanent or contract.", "Azure and Terraform."
+
+
+def test_permanent_only_excludes_what_says_it_is_contract() -> None:
+    assert _excluded_for("permanent", CONTRACT) == (
+        "excluded: contract, and you're looking for permanent roles",
+    )
+    assert _contract_check("permanent", CONTRACT) == ("fail", "says it's contract")
+    assert _contract_check("permanent", PERMANENT) == ("pass", "says it's permanent")
+    assert _contract_check("permanent", EITHER) == ("pass", "says it's permanent or contract")
+    assert _contract_check("permanent", SILENT) == ("unknown", "doesn't say, so not excluded")
+    for kept in (PERMANENT, EITHER, SILENT):
+        assert _excluded_for("permanent", kept) == ()
+
+
+def test_contract_only_excludes_what_says_it_is_permanent() -> None:
+    assert _excluded_for("contract", PERMANENT) == (
+        "excluded: permanent, and you're looking for contract roles",
+    )
+    assert _contract_check("contract", CONTRACT) == ("pass", "says it's contract")
+    assert _contract_check("contract", SILENT) == ("unknown", "doesn't say, so not excluded")
+    for kept in (CONTRACT, EITHER, SILENT):
+        assert _excluded_for("contract", kept) == ()
+
+
+def test_any_contract_type_checks_nothing() -> None:
+    for wanted in ("any", "sometimes"):
+        for description in (CONTRACT, PERMANENT, EITHER, SILENT):
+            assert _contract_check(wanted, description) is None
+            assert _excluded_for(wanted, description) == ()
 
 
 def test_score_excludes_a_listing_whose_known_salary_is_too_low() -> None:

@@ -1,8 +1,9 @@
 """Reed.co.uk's job seeker search API.
 
-Filters server-side on location, distance and salary from `JobPreferences`,
-one request per desired title. Search results carry a truncated description,
-so `describe` fetches the full advert, once per listing.
+Filters server-side on location, distance, salary and contract type from
+`JobPreferences`, one request per desired title (two for contract roles).
+Search results carry a truncated description, so `describe` fetches the full
+advert, once per listing.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import html
 import logging
 import re
 from datetime import date, datetime
+from itertools import product
 
 import httpx
 
@@ -23,6 +25,8 @@ logger = logging.getLogger(__name__)
 URL = "https://www.reed.co.uk/api/1.0/search"
 DETAILS_URL = "https://www.reed.co.uk/api/1.0/jobs/{job_id}"
 RESULTS_PER_QUERY = 100
+# One search per flag: Reed doesn't say whether sending two means either or both.
+_TYPE_FLAGS = {"permanent": ("permanent",), "contract": ("contract", "temp")}
 
 
 def _parse_date(value: str | None) -> date | None:
@@ -73,8 +77,11 @@ def fetch(client: httpx.Client, preferences: JobPreferences) -> list[JobListing]
         logger.info("no desired titles in the job preferences; skipping Reed")
         return []
     by_id: dict[str, JobListing] = {}
-    for keywords in queries:
-        response = client.get(URL, params={**base_params, "keywords": keywords}, auth=(api_key, ""))
+    flags = _TYPE_FLAGS.get(preferences.contract_type)
+    by_type = [{flag: "true"} for flag in flags] if flags else [{}]
+    for keywords, type_params in product(queries, by_type):
+        params = {**base_params, **type_params, "keywords": keywords}
+        response = client.get(URL, params=params, auth=(api_key, ""))
         response.raise_for_status()
         for result in response.json().get("results", []):
             job_id = str(result.get("jobId", ""))

@@ -74,6 +74,13 @@ def test_an_unknown_work_arrangement():
     ]
 
 
+def test_an_unknown_contract_type():
+    profile = Profile(preferences=JobPreferences(contract_type="sometimes"))
+    assert integrity.check_profile(profile) == [
+        "preferences.contract_type: not one of any/permanent/contract"
+    ]
+
+
 @pytest.mark.parametrize("value", [-1.0, float("nan"), float("inf")])
 @pytest.mark.parametrize("name", ["min_salary", "max_distance_miles"])
 def test_a_preference_number_that_is_negative_or_not_finite(name, value):
@@ -118,6 +125,14 @@ def test_a_profile_from_before_work_arrangement_is_a_migration_not_a_loss():
     del payload["preferences"]["work_arrangement"]
     payload["preferences"]["remote_only"] = True
     assert kit.roundtrip(_raw(payload), integrity.parse_profile, integrity.dump_profile) == []
+
+
+def test_a_profile_from_before_contract_type_is_clean():
+    payload = json.loads(Profile(roles=(ROLE,)).to_json())
+    del payload["preferences"]["contract_type"]
+    raw = _raw(payload)
+    assert kit.roundtrip(raw, integrity.parse_profile, integrity.dump_profile) == []
+    assert integrity.check_parsed_profile(integrity.parse_profile(raw)) == []
 
 
 def test_an_older_schema_stamp_is_not_a_loss():
