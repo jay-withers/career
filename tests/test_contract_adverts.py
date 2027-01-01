@@ -113,6 +113,23 @@ def test_the_employers_own_contracts_do_not_hide_a_job_from_permanent_only(
 
 
 @pytest.mark.parametrize(
+    ("title", "description"),
+    [
+        ("Contract Lifecycle Software Engineer", ""),
+        ("Contract Automation Developer", ""),
+        (TITLE, "It is a contract automation platform used by 300 law firms. Salary £75k."),
+        (TITLE, "Each tenant on a 12 month contract can book repairs in our app."),
+        (TITLE, "People on a fixed term contract use our mortgage app. Salary £70k."),
+        (TITLE, "Join the team behind the UK's largest freelance job board. Salary £70k."),
+    ],
+)
+def test_what_the_product_does_is_not_the_jobs_own_contract_type(
+    title: str, description: str
+) -> None:
+    assert contract_type(_job(description, title)) != "contract"
+
+
+@pytest.mark.parametrize(
     "description",
     [
         "Contract Type: Permanent\nYou'll run a 36 month contract with a key client.",

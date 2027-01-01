@@ -316,3 +316,16 @@ def test_fetch_all_keeps_other_sources_when_one_answers_with_garbage(
     )
 
     assert [listing.key for listing in pipeline._fetch_all(JobPreferences())] == [("reed", "1")]
+
+
+def test_collapse_reposts_keeps_adverts_that_pay_different_day_rates() -> None:
+    def paying(external_id: str, rate: float) -> JobListing:
+        return replace(
+            _listing("reed", external_id),
+            title="Senior SRE",
+            raw_payload={"jobId": external_id, "minimumSalary": rate, "maximumSalary": rate},
+        )
+
+    kept = pipeline._collapse_reposts([paying("a", 400.0), paying("b", 600.0), paying("c", 600.0)])
+
+    assert sorted(listing.raw_payload["minimumSalary"] for listing in kept) == [400.0, 600.0]

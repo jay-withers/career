@@ -94,7 +94,6 @@ def test_clear_contract_phrases(description: str) -> None:
         "Contract: Permanent",
         "**Contract Type:** Permanent",
         "Position: Permanent",
-        "Hybrid, permanent, contract negotiation experience useful.",
         "£80,000\nPermanent\nHybrid",
         "Southampton | Perm | £80k",
     ],
@@ -276,3 +275,36 @@ def test_a_title_beyond_engineers(title: str, expected: str | None) -> None:
 def test_reeds_type_search_is_the_boards_own_word() -> None:
     assert contract_type(_listing("Engineer (Permanent)", type_search="contract")) == "contract"
     assert contract_type(_listing(type_search="permanent")) == "permanent"
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Contract: 3 months' notice.",
+        "Hybrid, permanent, contract negotiation experience useful.",
+        "Car hire, £100 per day, is what our platform sells.",
+        "We offer a 12 month contract to every broadband customer.",
+        "12 month contract for every new broadband customer.",
+        "Contract - 6 months' probation",
+        "Work with freelance developer teams.",
+        "Pipelines spin up a temporary build job per commit.",
+        "This position is contract-free.",
+        "Our users hire a van from £100 per day.",
+        "Travel insurance for anyone on a temporary assignment abroad.",
+        "We moved from a contract position to permanent funding.",
+        "Minimum contract length: 12 months for every gym member.",
+        "Product type: contract automation",
+        "Our app tells freelancers when they are inside IR35.",
+    ],
+)
+def test_prose_about_something_else_says_nothing(description: str) -> None:
+    assert contract_type(_listing(description=description)) is None
+
+
+def test_a_notice_period_does_not_argue_with_a_permanent_role() -> None:
+    description = "This is a permanent role.\nContract: 3 months' notice"
+    assert contract_type(_listing(description=description)) == "permanent"
+
+
+def test_a_permanent_magnet_is_not_a_permanent_job() -> None:
+    assert contract_type(_listing("Permanent Magnet Motor Control Engineer")) is None
