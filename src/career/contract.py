@@ -12,8 +12,8 @@ _BOARD_PERMANENT_RE = re.compile(r"\bpermanent\b")
 
 _MONTHS = r"(?:\d+|one|two|three|four|six|nine|twelve|eighteen)\+?[\s-]*(?:month|week)s?\b"
 _ONE_OFF = r"(?:role|position|job|vacancy|post|assignment|opportunity)"
-# A label ("Job types: Full-time, ..."), up to the answer.
-_LABEL = r"\b(?:types?|employment|tenure)\s*:\s*(?:(?:full|part)[\s-]time\W{1,3})?"
+# A label ("Job types: Full-time, ..."), up to the answer, which may be on the next line.
+_LABEL = r"\b(?:types?|employment|tenure|position)\s*[:;-]\s*(?:(?:full|part)[\s-]time\W{1,3})?"
 
 _CONTRACT_RE = re.compile(
     "|".join(
@@ -30,11 +30,11 @@ _CONTRACT_RE = re.compile(
             r"\b(?:inside|outside)\s+(?:of\s+)?ir35\b",
             r"\bir35\s*(?:status)?\s*[:(-]\s*(?:inside|outside)\b",
             # Not a fixed-term deposit, or what a bank's advert calls its products.
-            r"\bfixed[\s-]term\b(?!\s+(?:deposit|rate|mortgage|bond|saving|loan))",
+            r"\bfixed[\s-]term\b(?!\s+(?:deposit|rate|mortgage|bond|saving|loan|and perm))",
             # Not "the FTC", the American regulator.
             r"(?<!the )\bftc\b",
             r"\btemp(?:orary)? (?:contract|" + _ONE_OFF + r")\b",
-            _LABEL + r"(?:contract|temp(?:orary)?)\b",
+            _LABEL + r"(?:contract|temp(?:orary)?)\b(?!\s+(?:manage|negotiat|test))",
         )
     )
 )
@@ -47,7 +47,8 @@ _PERMANENT_RE = re.compile(
             r"\b(?:offered|employed|role|position)\b[^.;|]{0,15}\bpermanent basis\b",
             r"\b(?:full|part)[\s-]time\W{1,3}(?:and )?perm(?:anent)?\b",
             r"\bperm(?:anent)?\W{1,3}(?:and )?(?:full|part)[\s-]time\b",
-            r"\b(?:types?|contract|employment|tenure)\s*[:-]\s*perm(?:anent)?\b",
+            _LABEL + r"perm(?:anent)?\b",
+            r"\bcontract\s*[:-]\s*perm(?:anent)?\b",
             r"(?:^|[|;.\u2022])\s*perm(?:anent)?\s*(?:$|[|;,.\u2022])",
         )
     )
@@ -60,6 +61,11 @@ _EITHER_RE = re.compile(
     rf"|{_CONTRACT_WORDS}(?: or |\s*[/,]\s*|[\s-]to[\s-])perm(?:anent)?)\b"
     r"(?! (?:roles|jobs|positions|vacancies|staff|workers|employees|recruit"
     r"|disab|manage|negotiat|test))"
+)
+# A contract that may become permanent is still a contract.
+_MAYBE_LATER_RE = re.compile(
+    r"\b(?:possibility|potential|chance|option|scope|view to|lead(?:ing)? to|become)"
+    r"(?: \w+){0,3} perm(?:anent)?\b"
 )
 _NOT_RE = re.compile(
     rf"\b(?:not|no|non|isn['\u2019]t)[\s-]+(?:an? )?"
@@ -112,9 +118,10 @@ def contract_type(listing: JobListing) -> str | None:
 
 def _plain(text: str) -> str:
     """Lowercased, with one kind of dash and each new line kept apart as "; ",
-    less what it says it isn't."""
+    less what it says it isn't, or may become."""
     lines = re.sub(r"[\u2010-\u2015]", "-", text.lower()).splitlines()
-    said = _NOT_RE.sub("", "; ".join(" ".join(line.split()) for line in lines))
+    said = "; ".join(" ".join(line.replace("*", " ").split()) for line in lines)
+    said = _MAYBE_LATER_RE.sub("", _NOT_RE.sub("", said))
     # A permanent job's contract isn't contract work.
     return _PERMANENT_CONTRACT_RE.sub("permanent role", said)
 
