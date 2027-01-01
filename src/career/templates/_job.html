@@ -16,6 +16,10 @@
         {% if arrangement %}
           <span class="chip chip-{{ arrangement }}">{{ {"remote": "Remote", "hybrid": "Hybrid", "onsite": "On-site"}[arrangement] }}</span>
         {% endif %}
+        {% set contract = listing | contract_type %}
+        {% if contract %}
+          <span class="chip">{{ {"permanent": "Permanent", "contract": "Contract", "both": "Permanent or contract"}[contract] }}</span>
+        {% endif %}
         {% if listing.salary_min or listing.salary_max %}
           <span class="chip">
             {% if listing.salary_min and listing.salary_max and listing.salary_min != listing.salary_max %}

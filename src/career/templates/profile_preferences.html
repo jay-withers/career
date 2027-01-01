@@ -59,7 +59,7 @@
   </div>
 
   <div class="card">
-    <div class="card-title">Work arrangement, salary and distance</div>
+    <div class="card-title">Work arrangement, contract type, salary and distance</div>
     {{ problem(f.error if f.part in ("", "changed")) }}
     <label for="work_arrangement">Work arrangement</label>
     <select id="work_arrangement" name="work_arrangement" style="width: 100%;">
@@ -70,6 +70,17 @@
     <p class="field-help">
       "Remote or hybrid" excludes only listings that say they're on-site;
       "Fully remote only" excludes anything that doesn't say it's remote.
+    </p>
+    <label for="contract_type">Contract type</label>
+    <select id="contract_type" name="contract_type" style="width: 100%;">
+      {% for value, text in contracts.items() %}
+        <option value="{{ value }}" {{ "selected" if f.value("contract_type", boxes.contract_type) == value }}>{{ text }}</option>
+      {% endfor %}
+    </select>
+    <p class="field-help">
+      "Permanent only" excludes listings that say they're contract, fixed-term
+      or temporary; "Contract only" excludes ones that say they're permanent.
+      Listings that don't say are never excluded.
     </p>
     <label for="min_salary">Minimum salary (annual, optional)</label>
     <input

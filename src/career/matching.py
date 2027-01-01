@@ -6,6 +6,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from .contract import contract_type
 from .distance import distance_miles, find_known_place, find_place_outside_uk
 from .model import JobListing, Profile
 
@@ -250,6 +251,9 @@ def breakdown(listing: JobListing, profile: Profile) -> Breakdown:
         else:
             checks.append(Check("Work arrangement", "pass", f"says it's {said}"))
 
+    if prefs.contract_type != "any":
+        checks.append(_contract_check(contract_type(listing), prefs.contract_type))
+
     if prefs.min_salary is not None:
         known_salary = listing.salary_max or listing.salary_min
         if known_salary is None:
@@ -293,6 +297,20 @@ def breakdown(listing: JobListing, profile: Profile) -> Breakdown:
         skill_points=SKILL_POINTS * len(matched_skills) / len(skills) if skills else 0.0,
         matched_location=matched_location,
         location_points=LOCATION_POINTS if matched_location is not None else 0.0,
+    )
+
+
+def _contract_check(said: str | None, wanted: str) -> Check:
+    if said is None:
+        return Check("Contract type", "unknown", "doesn't say, so not excluded")
+    detail = f"says it's {'permanent or contract' if said == 'both' else f'a {said} role'}"
+    if said in ("both", wanted):
+        return Check("Contract type", "pass", detail)
+    return Check(
+        "Contract type",
+        "fail",
+        detail,
+        f"excluded: {said}, and you're looking for {wanted} roles",
     )
 
 

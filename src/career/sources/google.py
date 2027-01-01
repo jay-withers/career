@@ -167,6 +167,7 @@ def fetch(client: httpx.Client, preferences: JobPreferences) -> list[JobListing]
     if preferences.max_distance_miles is not None and base_params["location"] != NATIONWIDE:
         base_params["lrad"] = round(preferences.max_distance_miles * KM_PER_MILE)
 
+    wanted = " contract" if preferences.contract_type == "contract" else ""
     today = datetime.now(UTC).date()
     by_id: dict[str, JobListing] = {}
     # A title's next page, or None once it has no more (or has had its pages).
@@ -183,7 +184,7 @@ def fetch(client: httpx.Client, preferences: JobPreferences) -> list[JobListing]
             if searches >= budget:
                 skipped = True
                 continue
-            params = {**base_params, "q": title}
+            params = {**base_params, "q": f"{title}{wanted}"}
             if token:
                 params["next_page_token"] = token
             searches += 1

@@ -120,3 +120,54 @@ def test_reed_describe_returns_the_full_advert_as_plain_text(
 
     with httpx.Client() as client:
         assert reed.describe(client, listing) == "Azure & Terraform AKS Redis"
+
+
+@pytest.mark.parametrize(
+    ("contract_type", "asked"),
+    [
+        ("any", [{}]),
+        ("permanent", [{"permanent": "true"}]),
+        # One search each: Reed doesn't say whether two at once means either or both.
+        ("contract", [{"contract": "true"}, {"temp": "true"}]),
+    ],
+)
+@respx.mock
+def test_reed_fetch_asks_for_the_contract_type_wanted(
+    monkeypatch: pytest.MonkeyPatch, contract_type: str, asked: list[dict[str, str]]
+) -> None:
+    monkeypatch.setenv("REED_API_KEY", "key")
+    from career import settings as settings_module
+
+    settings_module.optional_secret.cache_clear()
+    route = respx.get(reed.URL).mock(
+        side_effect=lambda request: httpx.Response(
+            200, json={"results": [_reed_result(2 if "temp" in request.url.params else 1)]}
+        )
+    )
+
+    with httpx.Client() as client:
+        listings = reed.fetch(
+            client, JobPreferences(desired_titles=("SRE",), contract_type=contract_type)
+        )
+
+    flags = ("permanent", "contract", "temp")
+    sent = [dict(call.request.url.params) for call in route.calls]
+    assert [{k: v for k, v in params.items() if k in flags} for params in sent] == asked
+    assert [listing.external_id for listing in listings] == ["1", "2"][: len(asked)]
+    found = None if contract_type == "any" else contract_type
+    assert {listing.raw_payload.get("type_search") for listing in listings} == {found}
+
+
+@respx.mock
+def test_reed_pay_by_the_day_or_hour_is_not_a_salary(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REED_API_KEY", "key")
+    from career import settings as settings_module
+
+    settings_module.optional_secret.cache_clear()
+    rate = {**_reed_result(1), "minimumSalary": 450.0, "maximumSalary": 500.0}
+    respx.get(reed.URL).mock(return_value=httpx.Response(200, json={"results": [rate]}))
+
+    with httpx.Client() as client:
+        (listing,) = reed.fetch(client, JobPreferences(desired_titles=("SRE",)))
+
+    assert (listing.salary_min, listing.salary_max) == (None, None)

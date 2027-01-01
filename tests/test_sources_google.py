@@ -127,6 +127,30 @@ def test_fetch_searches_the_whole_uk_without_a_distance_limit(key: None) -> None
     assert "lrad" not in params
 
 
+@pytest.mark.parametrize(
+    ("contract_type", "query"),
+    [
+        ("any", "DevOps Engineer"),
+        ("permanent", "DevOps Engineer"),
+        ("contract", "DevOps Engineer contract"),
+    ],
+)
+@respx.mock
+def test_fetch_asks_for_contract_roles_only_when_wanted(
+    key: None, contract_type: str, query: str
+) -> None:
+    respx.get(google.ACCOUNT_URL).mock(return_value=_account())
+    search = respx.get(google.SEARCH_URL).mock(
+        side_effect=[_page(_result("a"), next_page_token="2"), _page(_result("b"))]
+    )
+    preferences = JobPreferences(desired_titles=("DevOps Engineer",), contract_type=contract_type)
+
+    with httpx.Client() as client:
+        google.fetch(client, preferences)
+
+    assert [call.request.url.params["q"] for call in search.calls] == [query, query]
+
+
 @respx.mock
 def test_fetch_falls_back_to_the_whole_uk_for_an_unknown_home(key: None) -> None:
     respx.get(google.ACCOUNT_URL).mock(return_value=_account())

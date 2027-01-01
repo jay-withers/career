@@ -89,6 +89,11 @@ class Certification:
 
 # Loosest first: "hybrid" accepts anything but on-site, "remote" only fully remote.
 WORK_ARRANGEMENTS = ("any", "hybrid", "remote")
+CONTRACT_TYPES = ("any", "permanent", "contract")
+
+
+def _known(value: str, choices: tuple[str, ...]) -> str:
+    return value if value in choices else "any"
 
 
 def _limit(value: Any) -> float | None:
@@ -107,6 +112,7 @@ class JobPreferences:
     desired_titles: tuple[str, ...] = ()
     desired_locations: tuple[str, ...] = ()
     work_arrangement: str = "any"
+    contract_type: str = "any"
     excluded_companies: tuple[str, ...] = ()
     # At least one must appear, e.g. ("Azure", "AKS"): a title doesn't say which cloud.
     required_keywords: tuple[str, ...] = ()
@@ -117,10 +123,10 @@ class JobPreferences:
 
     def usable(self) -> JobPreferences:
         """These with a hand-edited oddity read as what it must mean, or as unset."""
-        known = self.work_arrangement in WORK_ARRANGEMENTS
         return replace(
             self,
-            work_arrangement=self.work_arrangement if known else "any",
+            work_arrangement=_known(self.work_arrangement, WORK_ARRANGEMENTS),
+            contract_type=_known(self.contract_type, CONTRACT_TYPES),
             min_salary=_limit(self.min_salary),
             home_location=str(self.home_location or ""),
             max_distance_miles=_limit(self.max_distance_miles),
@@ -131,6 +137,7 @@ class JobPreferences:
             "desired_titles": list(self.desired_titles),
             "desired_locations": list(self.desired_locations),
             "work_arrangement": self.work_arrangement,
+            "contract_type": self.contract_type,
             "excluded_companies": list(self.excluded_companies),
             "required_keywords": list(self.required_keywords),
             "min_salary": self.min_salary,
@@ -145,6 +152,7 @@ class JobPreferences:
             desired_locations=tuple(d.get("desired_locations", ())),
             # A pre-work_arrangement document still loads as what it meant.
             work_arrangement=d.get("work_arrangement", "remote" if d.get("remote_only") else "any"),
+            contract_type=d.get("contract_type", "any"),
             excluded_companies=tuple(d.get("excluded_companies", ())),
             required_keywords=tuple(d.get("required_keywords", ())),
             min_salary=d.get("min_salary"),

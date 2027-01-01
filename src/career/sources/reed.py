@@ -1,8 +1,9 @@
 """Reed.co.uk's job seeker search API.
 
-Filters server-side on location, distance and salary from `JobPreferences`,
-one request per desired title. Search results carry a truncated description,
-so `describe` fetches the full advert, once per listing.
+Filters server-side on location, distance, salary and contract type from
+`JobPreferences`, one request per desired title (two for contract roles).
+Search results carry a truncated description, so `describe` fetches the full
+advert, once per listing.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import html
 import logging
 import re
 from datetime import date, datetime
+from itertools import product
 
 import httpx
 
@@ -23,6 +25,8 @@ logger = logging.getLogger(__name__)
 URL = "https://www.reed.co.uk/api/1.0/search"
 DETAILS_URL = "https://www.reed.co.uk/api/1.0/jobs/{job_id}"
 RESULTS_PER_QUERY = 100
+# One search per flag: Reed doesn't say whether sending two means either or both.
+_TYPE_FLAGS = {"permanent": ("permanent",), "contract": ("contract", "temp")}
 
 
 def _parse_date(value: str | None) -> date | None:
@@ -33,6 +37,11 @@ def _parse_date(value: str | None) -> date | None:
         return datetime.strptime(value, "%d/%m/%Y").date()
     except ValueError:
         return None
+
+
+def _salary(figure: float | None) -> float | None:
+    """An annual salary; Reed gives a day or hourly rate in the same field."""
+    return figure if figure and figure >= 1000 else None
 
 
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -73,8 +82,12 @@ def fetch(client: httpx.Client, preferences: JobPreferences) -> list[JobListing]
         logger.info("no desired titles in the job preferences; skipping Reed")
         return []
     by_id: dict[str, JobListing] = {}
-    for keywords in queries:
-        response = client.get(URL, params={**base_params, "keywords": keywords}, auth=(api_key, ""))
+    flags = _TYPE_FLAGS.get(preferences.contract_type)
+    by_type = [{flag: "true"} for flag in flags] if flags else [{}]
+    found_by = preferences.contract_type if flags else None
+    for keywords, type_params in product(queries, by_type):
+        params = {**base_params, **type_params, "keywords": keywords}
+        response = client.get(URL, params=params, auth=(api_key, ""))
         response.raise_for_status()
         for result in response.json().get("results", []):
             job_id = str(result.get("jobId", ""))
@@ -89,9 +102,9 @@ def fetch(client: httpx.Client, preferences: JobPreferences) -> list[JobListing]
                 url=result.get("jobUrl", ""),
                 description=result.get("jobDescription", ""),
                 posted_date=_parse_date(result.get("date")),
-                raw_payload=result,
-                salary_min=result.get("minimumSalary"),
-                salary_max=result.get("maximumSalary"),
+                raw_payload={**result, "type_search": found_by} if found_by else result,
+                salary_min=_salary(result.get("minimumSalary")),
+                salary_max=_salary(result.get("maximumSalary")),
             )
 
     logger.info("reed: fetched %d listing(s) across %d quer(ies)", len(by_id), len(queries))

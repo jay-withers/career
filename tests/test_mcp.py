@@ -413,6 +413,7 @@ def test_the_profile_gives_the_job_preferences(client, seeded):
         "desired_titles": ["Platform Engineer"],
         "desired_locations": [],
         "work_arrangement": "hybrid",
+        "contract_type": "any",
         "excluded_companies": [],
         "required_keywords": [],
         "min_salary": 60000.0,
@@ -498,6 +499,16 @@ def test_a_card_says_how_a_job_is_worked_and_how_far_it_is_from_home(client, see
     assert cards["good"]["miles_from_home"] == 11
     far = records(client, "job_listings", include_excluded=True)["listings"][-1]
     assert far["miles_from_home"] == 187
+
+
+def test_a_job_says_its_contract_type_when_known(client):
+    listings = (job("perm", 90.0, description="A permanent role."), job("silent", 50.0))
+    store.save_jobs(JobsDocument(listings=listings))
+    cards = {c["external_id"]: c for c in records(client, "job_listings")["listings"]}
+    assert cards["perm"].get("contract_type") == "permanent"
+    assert cards["silent"].get("contract_type", "missing") is None
+    whole = records(client, "job_listing", source="google", external_id="perm")["listing"]
+    assert whole["contract_type"] == "permanent"
 
 
 def test_a_card_leaves_the_advert_to_job_listing(client, seeded):

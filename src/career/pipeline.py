@@ -67,7 +67,15 @@ def _repost_key(listing: JobListing) -> tuple[object, ...]:
         " ".join(listing.location.casefold().split()),
         listing.salary_min,
         listing.salary_max,
+        # A day rate isn't a salary, but still tells two adverts apart.
+        *(_stated_pay(listing) if listing.salary_min is listing.salary_max is None else ()),
     )
+
+
+def _stated_pay(listing: JobListing) -> tuple[object, ...]:
+    raw = listing.raw_payload
+    extensions = raw.get("detected_extensions") or {}
+    return raw.get("minimumSalary"), raw.get("maximumSalary"), extensions.get("salary")
 
 
 def _collapse_reposts(listings: Iterable[JobListing]) -> list[JobListing]:

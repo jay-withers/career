@@ -13,9 +13,9 @@ and `CLAUDE.md` for the full design reasoning.
 ## What it does
 
 - **Profile**: roles, certifications and the skills derived from them,
-  edited through the app's own UI, plus job preferences (work mode, salary,
-  how far from home) that the matching respects. Saving preferences or skills
-  re-scores the cached jobs straight away.
+  edited through the app's own UI, plus job preferences (work mode, permanent or
+  contract, salary, how far from home) that the matching respects. Saving
+  preferences or skills re-scores the cached jobs straight away.
 - **Jobs**: a pipeline (`career pipeline`, run as a scheduled Container
   Apps Job at 06:00 UTC on Mondays and Thursdays) fetches listings from
   Google for Jobs through SerpApi, which covers Indeed, Reed, LinkedIn and

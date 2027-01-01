@@ -1,4 +1,5 @@
 {% set labels = {"remote": "Remote", "hybrid": "Hybrid", "onsite": "On-site"} %}
+{% set contracts = {"permanent": "Permanent", "contract": "Contract", "both": "Permanent or contract"} %}
 {% if new_count == 0 %}No new matches this week{% elif new_count == 1 %}1 new match this week{% else %}{{ new_count }} new matches this week{% endif %} (since {{ week_of }}).
 {% if waiting_count > new_count %}
 {{ waiting_count }} listings in total are waiting for review.
@@ -6,7 +7,8 @@
 
 {% for listing in shown %}
 {% set arrangement = listing | work_arrangement %}
-[{{ listing.match_score | round | int }}] {{ listing.title }} - {{ listing.company }}{% if listing.location %}, {{ listing.location }}{% endif %}{% if arrangement and labels[arrangement] | lower not in listing.location | lower %} ({{ labels[arrangement] }}){% endif %}
+{% set contract = listing | contract_type %}
+[{{ listing.match_score | round | int }}] {{ listing.title }} - {{ listing.company }}{% if listing.location %}, {{ listing.location }}{% endif %}{% if arrangement and labels[arrangement] | lower not in listing.location | lower %} ({{ labels[arrangement] }}){% endif %}{% if contract %}, {{ contracts[contract] }}{% endif %}
 
     {{ listing.url | web_link }}
 {% else %}

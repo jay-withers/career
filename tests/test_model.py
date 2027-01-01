@@ -31,6 +31,7 @@ def test_profile_round_trips_through_json() -> None:
             desired_titles=("Staff Engineer",),
             desired_locations=("Remote",),
             work_arrangement="hybrid",
+            contract_type="permanent",
             excluded_companies=("Acme",),
             required_keywords=("Azure", "AKS"),
             min_salary=60000,
@@ -58,6 +59,18 @@ def test_profile_from_json_tolerates_a_document_with_no_preferences() -> None:
 def test_preferences_saved_with_remote_only_load_as_a_work_arrangement() -> None:
     assert JobPreferences.from_dict({"remote_only": True}).work_arrangement == "remote"
     assert JobPreferences.from_dict({"remote_only": False}).work_arrangement == "any"
+
+
+def test_preferences_saved_before_contract_type_load_as_any() -> None:
+    loaded = JobPreferences.from_dict({"desired_titles": ["SRE"]}).to_dict()
+    assert loaded.get("contract_type") == "any"
+
+
+def test_an_unknown_contract_type_is_kept_but_used_as_any() -> None:
+    stored = JobPreferences.from_dict({"contract_type": "sometimes"})
+    assert stored.contract_type == "sometimes"
+    assert stored.usable().contract_type == "any"
+    assert JobPreferences(contract_type="contract").usable().contract_type == "contract"
 
 
 def test_with_preferences_replaces_them_without_mutating_original() -> None:

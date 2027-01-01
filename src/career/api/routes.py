@@ -20,6 +20,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.templating import Jinja2Templates
 
 from .. import store
+from ..contract import contract_type
 from ..distance import UK_PLACES
 from ..integrity import LISTING_STATUSES
 from ..links import web_link
@@ -41,6 +42,7 @@ templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 templates.env.globals["csrf_token"] = csrf.token
 templates.env.globals["app_version"] = lambda: os.environ.get("IMAGE_TAG", "").strip()
 templates.env.filters["work_arrangement"] = listing_work_arrangement
+templates.env.filters["contract_type"] = contract_type
 
 
 def utc_time(moment: datetime, fmt: str = "%-d %b %Y, %H:%M") -> str:
@@ -241,6 +243,7 @@ def preferences_page(request: Request) -> Any:
             "preferences": profile.preferences,
             "boxes": forms.boxes(profile.preferences),
             "arrangements": forms.ARRANGEMENTS,
+            "contracts": forms.CONTRACTS,
             "unmeasurable": forms.unmeasurable(profile.preferences),
             "towns": sorted(UK_PLACES),
         },
