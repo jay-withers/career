@@ -39,6 +39,11 @@ def _parse_date(value: str | None) -> date | None:
         return None
 
 
+def _salary(figure: float | None) -> float | None:
+    """An annual salary; Reed gives a day or hourly rate in the same field."""
+    return figure if figure and figure >= 1000 else None
+
+
 _TAG_RE = re.compile(r"<[^>]+>")
 
 
@@ -79,6 +84,7 @@ def fetch(client: httpx.Client, preferences: JobPreferences) -> list[JobListing]
     by_id: dict[str, JobListing] = {}
     flags = _TYPE_FLAGS.get(preferences.contract_type)
     by_type = [{flag: "true"} for flag in flags] if flags else [{}]
+    found_by = preferences.contract_type if flags else None
     for keywords, type_params in product(queries, by_type):
         params = {**base_params, **type_params, "keywords": keywords}
         response = client.get(URL, params=params, auth=(api_key, ""))
@@ -96,9 +102,9 @@ def fetch(client: httpx.Client, preferences: JobPreferences) -> list[JobListing]
                 url=result.get("jobUrl", ""),
                 description=result.get("jobDescription", ""),
                 posted_date=_parse_date(result.get("date")),
-                raw_payload=result,
-                salary_min=result.get("minimumSalary"),
-                salary_max=result.get("maximumSalary"),
+                raw_payload={**result, "type_search": found_by} if found_by else result,
+                salary_min=_salary(result.get("minimumSalary")),
+                salary_max=_salary(result.get("maximumSalary")),
             )
 
     logger.info("reed: fetched %d listing(s) across %d quer(ies)", len(by_id), len(queries))

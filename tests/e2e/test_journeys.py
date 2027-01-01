@@ -372,3 +372,14 @@ def test_one_long_word_does_not_make_a_page_scroll_sideways_on_a_phone(signed_in
         page.goto(path)
         page.locator("details").evaluate_all("all => all.forEach(d => { d.open = true; })")
         assert page.evaluate("document.documentElement.scrollWidth") == 390, path
+
+
+def test_the_contract_type_is_kept_and_can_be_put_back(signed_in: Page) -> None:
+    page = signed_in
+    for wanted in ("Contract only", "Any"):
+        page.goto("/profile/preferences")
+        page.get_by_label("Contract type", exact=True).select_option(label=wanted)
+        page.get_by_role("button", name="Save", exact=True).click()
+        page.goto("/jobs")
+        page.goto("/profile/preferences")
+        expect(page.locator("#contract_type option:checked")).to_have_text(wanted)

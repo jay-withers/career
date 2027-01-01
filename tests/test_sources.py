@@ -154,3 +154,20 @@ def test_reed_fetch_asks_for_the_contract_type_wanted(
     sent = [dict(call.request.url.params) for call in route.calls]
     assert [{k: v for k, v in params.items() if k in flags} for params in sent] == asked
     assert [listing.external_id for listing in listings] == ["1", "2"][: len(asked)]
+    found = None if contract_type == "any" else contract_type
+    assert {listing.raw_payload.get("type_search") for listing in listings} == {found}
+
+
+@respx.mock
+def test_reed_pay_by_the_day_or_hour_is_not_a_salary(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REED_API_KEY", "key")
+    from career import settings as settings_module
+
+    settings_module.optional_secret.cache_clear()
+    rate = {**_reed_result(1), "minimumSalary": 450.0, "maximumSalary": 500.0}
+    respx.get(reed.URL).mock(return_value=httpx.Response(200, json={"results": [rate]}))
+
+    with httpx.Client() as client:
+        (listing,) = reed.fetch(client, JobPreferences(desired_titles=("SRE",)))
+
+    assert (listing.salary_min, listing.salary_max) == (None, None)

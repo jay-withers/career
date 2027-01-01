@@ -94,6 +94,7 @@ def test_clear_contract_phrases(description: str) -> None:
         "Contract: Permanent",
         "**Contract Type:** Permanent",
         "Position: Permanent",
+        "Hybrid, permanent, contract negotiation experience useful.",
         "£80,000\nPermanent\nHybrid",
         "Southampton | Perm | £80k",
     ],
@@ -185,7 +186,6 @@ def test_what_a_listing_says_it_is_not(description: str, expected: str | None) -
         "business for the supply of temporary workers.",
         "Work alongside permanent staff and contractors.",
         "We support people with a temporary or permanent disability.",
-        "Hybrid, permanent, contract negotiation experience useful.",
         "You will support fixed-term and permanent staff.",
         "Job type: contract management.",
         "Fixed term deposits and mortgages.",
@@ -207,3 +207,72 @@ def test_googles_salary_by_the_day_is_a_contract_unless_the_listing_says_otherwi
     assert contract_type(paid("£450\u2013£500 a day")) == "contract"
     assert contract_type(paid("£70K\u2013£90K a year")) is None
     assert contract_type(paid("£450 a day", "A permanent role.")) == "permanent"
+
+
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        # A label's answer stops at the next label.
+        ("Job type: Full-time\nContract type: Permanent", "permanent"),
+        ("Employment Type: Full-time\nContract Hours: 40 per week", None),
+        ("Employment Type: Full-time Contract Hours: 40 per week", None),
+        ("Job type: Freelance", "contract"),
+        ("Contract type: Permanent\n£500 per day, outside IR35", "permanent"),
+        # An agency's footer.
+        (
+            "Acme acts as an employment agency with respect to permanent employment and as "
+            "an employment business for temporary workers.",
+            None,
+        ),
+        ("We have the option of a permanent or contract role.", "both"),
+        ("There is the option of contract or permanent.", "both"),
+        ("6 month contract. You will apply temporary or permanent fixes.", "contract"),
+        ("Experience in a contract or permanent role is welcome.", None),
+        ("Win and deliver a 12 month contract with the NHS.", None),
+        ("You'll build the payroll platform, including day rate calculations.", None),
+        # The bare word, among other facts about the job or as a heading.
+        ("Contract | Remote | £500", "contract"),
+        ("Contract\nHybrid", "contract"),
+        ("Contract, 6 months, remote", "contract"),
+        ("Contract\nYou will get 25 days of holiday.", None),
+        ("Contract\nPermanent", "permanent"),
+        ("Join us on a permanent basis.", "permanent"),
+        ("This permanent Senior DevOps Engineer role is in Leeds.", "permanent"),
+        ("The role is permanent.", "permanent"),
+        ("You can work remotely on a permanent basis.", None),
+        ("We cannot offer outside IR35 engagements. Salary 70k", None),
+        ("Permanent role only, no contractors, sorry not outside IR35", "permanent"),
+        ("Knowledge of FTC regulations.", None),
+        ("Permanent health insurance.", None),
+        ("Advise clients on inside IR35 rules.", None),
+        ("We can offer this as a permanent role or a 12 month contract.", "both"),
+        ("Negotiate each contract position with suppliers.", None),
+        ("Build CI jobs with temporary role credentials in AWS.", None),
+        ("You need the right to work on a permanent basis in the UK.", None),
+    ],
+)
+def test_realistic_adverts(description: str, expected: str | None) -> None:
+    assert contract_type(_listing(description=description)) == expected
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Contract DevOps Consultant", "contract"),
+        ("Contract DevOps Lead", "contract"),
+        ("Contract Cloud Specialist", "contract"),
+        ("Contract Azure Consultant", "contract"),
+        ("Azure Contractor", "contract"),
+        ("DevOps Engineer - Contract (Remote)", "contract"),
+        ("Contract Specialist", None),
+        ("Contract Management Consultant", None),
+        ("Contract, Bid and Procurement Lead", None),
+    ],
+)
+def test_a_title_beyond_engineers(title: str, expected: str | None) -> None:
+    assert contract_type(_listing(title)) == expected
+
+
+def test_reeds_type_search_is_the_boards_own_word() -> None:
+    assert contract_type(_listing("Engineer (Permanent)", type_search="contract")) == "contract"
+    assert contract_type(_listing(type_search="permanent")) == "permanent"

@@ -246,8 +246,8 @@ def test_permanent_only_excludes_what_says_it_is_contract() -> None:
     assert _excluded_for("permanent", CONTRACT) == (
         "excluded: contract, and you're looking for permanent roles",
     )
-    assert _contract_check("permanent", CONTRACT) == ("fail", "says it's contract")
-    assert _contract_check("permanent", PERMANENT) == ("pass", "says it's permanent")
+    assert _contract_check("permanent", CONTRACT) == ("fail", "says it's a contract role")
+    assert _contract_check("permanent", PERMANENT) == ("pass", "says it's a permanent role")
     assert _contract_check("permanent", EITHER) == ("pass", "says it's permanent or contract")
     assert _contract_check("permanent", SILENT) == ("unknown", "doesn't say, so not excluded")
     for kept in (PERMANENT, EITHER, SILENT):
@@ -258,7 +258,7 @@ def test_contract_only_excludes_what_says_it_is_permanent() -> None:
     assert _excluded_for("contract", PERMANENT) == (
         "excluded: permanent, and you're looking for contract roles",
     )
-    assert _contract_check("contract", CONTRACT) == ("pass", "says it's contract")
+    assert _contract_check("contract", CONTRACT) == ("pass", "says it's a contract role")
     assert _contract_check("contract", SILENT) == ("unknown", "doesn't say, so not excluded")
     for kept in (CONTRACT, EITHER, SILENT):
         assert _excluded_for("contract", kept) == ()

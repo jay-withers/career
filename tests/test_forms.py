@@ -200,6 +200,11 @@ def test_the_contract_type_opens_on_any() -> None:
     ]
 
 
+def test_the_contract_type_says_silent_listings_stay() -> None:
+    page = " ".join(_tab("/profile/preferences").text.split())
+    assert "Listings that don't say are never excluded." in page
+
+
 def test_a_chosen_contract_type_is_saved() -> None:
     tab = _tab("/profile/preferences").press("Save", {"contract_type": "contract"})
     assert _profile().preferences.contract_type == "contract"

@@ -303,7 +303,7 @@ def breakdown(listing: JobListing, profile: Profile) -> Breakdown:
 def _contract_check(said: str | None, wanted: str) -> Check:
     if said is None:
         return Check("Contract type", "unknown", "doesn't say, so not excluded")
-    detail = f"says it's {'permanent or contract' if said == 'both' else said}"
+    detail = f"says it's {'permanent or contract' if said == 'both' else f'a {said} role'}"
     if said in ("both", wanted):
         return Check("Contract type", "pass", detail)
     return Check(
