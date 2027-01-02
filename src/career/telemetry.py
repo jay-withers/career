@@ -1,4 +1,4 @@
-"""Logging, errors sent to Sentry, and Application Insights, flushed before exit.
+"""Logging, errors and page timings sent to Sentry, and Application Insights, flushed before exit.
 
 Application Insights is off without `APPLICATIONINSIGHTS_CONNECTION_STRING`. It is
 narrower than the distro's defaults for the shared ingestion quota: only the `career`
@@ -166,7 +166,10 @@ def _dsn() -> str:
 
 
 def send_errors(job: str = "") -> None:
-    """Send our errors to Sentry, from Container Apps only. `job` names a scheduled job."""
+    """Send our errors and page timings to Sentry, from Container Apps only.
+
+    `job` names a scheduled job, which sends only errors.
+    """
     if not on_container_app():
         return
     try:
@@ -184,4 +187,5 @@ def send_errors(job: str = "") -> None:
         # The MCP SDK catches a crashed tool and logs it itself.
         loggers=["career", "mcp.server.mcpserver"],
         job=job,
+        timings=True,
     )

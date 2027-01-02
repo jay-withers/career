@@ -1,4 +1,4 @@
-"""Errors sent to Sentry, with a stand-in for it on localhost."""
+"""Errors and page timings sent to Sentry, with a stand-in for it on localhost."""
 
 from __future__ import annotations
 
@@ -128,6 +128,48 @@ def test_a_crashed_page_is_one_event_with_its_route_and_nothing_else_from_the_re
     cookies = list(visitor.cookies.values())
     assert cookies
     assert [value for value in [*private, *cookies] if value in deployed.raw()] == []
+
+
+def test_a_page_is_timed_by_its_route_with_nothing_from_the_request(
+    deployed: FakeSentry, visitor: TestClient
+) -> None:
+    (role,) = forms.marks(PROFILE.roles)
+    visitor.cookies.set("marked", "cookie-value")
+    answer = visitor.post(
+        f"/profile/roles/{role}?q=query-value",
+        data={"company": TYPED, "title": TYPED, "started": "2020-01-01"},
+        headers={"User-Agent": "agent-value", "X-Forwarded-For": "203.0.113.9"},
+        follow_redirects=False,
+    )
+    assert answer.status_code == 303
+    sentry.flush()
+    (timing,) = [t for t in deployed.timings() if t["transaction"] == "POST /profile/roles/{mark}"]
+    assert timing["tags"] == {"service": "career", "cloud": "azure"}
+    assert timing["contexts"]["trace"]["data"] == {"http.response.status_code": 303}
+    assert timing["timestamp"] > timing["start_timestamp"]
+    cookies = list(visitor.cookies.values())
+    assert "cookie-value" in cookies
+    private = [TYPED, role, "query-value", "agent-value", "203.0.113.9", *cookies]
+    assert [value for value in private if value in deployed.raw()] == []
+
+
+def test_probes_static_files_and_the_sign_in_callback_are_not_timed(
+    deployed: FakeSentry, visitor: TestClient
+) -> None:
+    sentry.flush()
+    before = len(deployed.timings())
+    assert visitor.get("/static/app.css").status_code == 200
+    for path in (
+        "/healthz",
+        "/readyz",
+        "/manifest.json",
+        "/login/microsoft/callback?code=code-value",
+        "/no-such-page",
+    ):
+        visitor.get(path, follow_redirects=False)
+    visitor.get("/profile")
+    sentry.flush()
+    assert [timing["transaction"] for timing in deployed.timings()[before:]] == ["GET /profile"]
 
 
 def call_tool(client: httpx2.Client, tool: str, **arguments: object) -> dict[str, Any]:
@@ -291,6 +333,7 @@ def test_a_crashed_save_sends_and_logs_nothing_typed_or_stored_and_a_good_one_se
         if isinstance(route, APIRoute) and "POST" in (route.methods or ())
     }
     assert posts - {event["transaction"] for event in deployed.events()} == set()
+    assert posts - {timing["transaction"] for timing in deployed.timings()} == set()
     assert "ValueError" in caplog.text
     for private in (TYPED, JOB_ID):
         assert private not in deployed.raw()
@@ -521,6 +564,71 @@ def application_insights(endpoint: FakeSentry) -> dict[str, str]:
         "OTEL_TRACES_SAMPLER": "microsoft.fixed_percentage",
         "OTEL_TRACES_SAMPLER_ARG": "1.0",
     }
+
+
+BOTH = """
+import os, urllib.request
+
+from career import telemetry
+assert telemetry.configure("serve")
+
+import httpx, requests
+from appkit import sentry
+from fastapi.testclient import TestClient
+
+from career.api import routes
+from career.api.main import serving
+
+url = os.environ["OUTSIDE"]
+def refresh(**_):
+    assert httpx.post(f"{url}/httpx?q=query-value", content=b"a").json() == {}
+    assert requests.post(f"{url}/requests?q=query-value", data=b"a").json() == {}
+    with urllib.request.urlopen(f"{url}/urllib?q=query-value", data=b"a") as answer:
+        assert answer.read() == b"{}"
+
+routes.run_pipeline = refresh
+with TestClient(serving(), base_url="https://testserver") as client:
+    refreshed = client.post("/jobs/refresh", follow_redirects=False)
+    assert refreshed.status_code == 303, refreshed.text
+sentry.flush()
+telemetry.flush()
+"""
+
+
+def test_page_timings_and_application_insights_each_get_a_page_and_every_call_it_makes(
+    slow: Callable[[float], FakeSentry],
+) -> None:
+    fake, azure, outside = slow(0), slow(0), slow(0)
+    # By name, as calls to Sentry's own host are left out.
+    url = f"http://localhost:{outside.dsn.rpartition(':')[2].removesuffix('/42')}"
+    container = {
+        "CONTAINER_APP_NAME": "ca-career-dev",
+        "REQUIRE_PASSCODE": "false",
+        "SENTRY_DSN": fake.dsn,
+        "OUTSIDE": url,
+        "NO_PROXY": "127.0.0.1,localhost",
+    }
+    done = subprocess.run(
+        [sys.executable, "-W", "ignore", "-c", BOTH],
+        env={**os.environ, **container, **application_insights(azure)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    assert len(outside.bodies) == 3
+
+    (timing,) = fake.timings()
+    assert timing["transaction"] == "POST /jobs/refresh"
+    assert [(call["description"], call["status"]) for call in timing["spans"]] == [
+        ("POST localhost", "ok")
+    ] * 3
+    assert "query-value" not in fake.raw()
+
+    traced = azure.raw()
+    assert "POST /jobs/refresh" in traced
+    for library in ("httpx", "requests", "urllib"):
+        assert traced.count(f'"{url}/{library}?q=query-value"') == 1, library
 
 
 def test_an_application_insights_that_hangs_leaves_time_to_stop(

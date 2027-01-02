@@ -166,7 +166,7 @@ app = create_app()
 
 
 def serving() -> FastAPI:
-    """`app`, sending its errors. Only a server calls this, so importing the module sends none."""
+    """`app`, sending to Sentry. Only a server calls this, so importing the module sends nothing."""
     # Here as well as in the CLI: `--reload` serves from a child that only calls this.
     telemetry.configure_logging()
     telemetry.send_errors()
