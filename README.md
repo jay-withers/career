@@ -338,10 +338,11 @@ Key Vault to hand over the DSN.
 - **Sends nothing:** anything off Container Apps (`make run`, `make pipeline`, tests),
   and every other command, `selfcheck` and `digest --preview` included. A job board
   that is down, or guidance the model refuses, is a warning, so it is only in Azure's
-  logs.
+  logs. So is an app that can't start.
 
 **The lines the app writes to Azure's logs leave out the same things**, but for
-adverts' IDs on Reed. A traceback there shows each exception's type and lines but not
+adverts' IDs on Reed, and a few about storage, Key Vault or the backup that quote that
+service's own error. A traceback there shows each exception's type and lines but not
 its message, and a save that breaks a rule is logged only as how many problems are in
 which lists. What is recorded about requests is not the app's own lines, and holds more:
 
