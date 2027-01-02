@@ -86,7 +86,8 @@ env → `.env` → Key Vault; `settings.py` keeps `Settings` and the cached
 wrappers the tests clear), `appkit.backup` and `appkit.selfcheck`
 (`backup.py` and `selfcheck.py` keep what is career's) and `appkit.mcp` (the
 MCP server, its bearer-token gate and the paging; `mcp.py` keeps career's
-tools) and `appkit.sentry` (see [Errors in Sentry](#errors-in-sentry)). It is pinned by tag in
+tools) and `appkit.sentry` (see
+[Errors and slow pages in Sentry](#errors-and-slow-pages-in-sentry)). It is pinned by tag in
 `pyproject.toml`'s `[tool.uv.sources]` (the builder image carries git). Fix a
 bug in those in appkit, with its regression test there; Renovate then raises
 the tag bump here, `uv lock` included. appkit's loggers
@@ -180,9 +181,9 @@ README's "Signing in" covers setting it up. Keep these true:
   timeouts; storage and Key Vault keep the SDK's own.
 - `make deploy` sets all of it on the app alone: the jobs have no sign-in.
 
-## Errors in Sentry
+## Errors and slow pages in Sentry
 
-README's "Errors in Sentry" covers what is sent and setting it up.
+README's "Errors and slow pages in Sentry" covers what is sent and setting it up.
 
 - **A line at ERROR sends its template to Sentry**, never its arguments or an
   exception's message. So log `"save failed: %s", value`, never an f-string, which
@@ -195,6 +196,8 @@ README's "Errors in Sentry" covers what is sent and setting it up.
   document raises. Neither covers an exception passed as a `%s`.
 - `tests/test_sentry.py` crashes every route that writes with marked values and looks
   for them in what is sent and logged, so add a new route to its `_writes`.
+- **Page timings send route templates and the host names of outside calls as they are**,
+  so neither may hold anything from the profile or a search.
 - **Only `serving()` and the commands in `cli.SCHEDULED` turn it on**, and only on
   Container Apps. Don't move `telemetry.send_errors` to `create_app` or module level:
   the tests use both. A new scheduled job goes in `SCHEDULED`.

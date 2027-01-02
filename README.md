@@ -317,10 +317,11 @@ az keyvault secret set-attributes --name MCP-TOKEN --enabled false \
   --vault-name "$(terraform -chdir=terraform output -raw key_vault_name)"
 ```
 
-## Errors in Sentry
+## Errors and slow pages in Sentry
 
 The app and the three scheduled jobs send their own errors to
-[Sentry](https://sentry.io) (EU), as the service `career`. Application Insights and
+[Sentry](https://sentry.io) (EU), as the service `career`, and the app sends how long its
+pages took. Application Insights and
 Azure's logs carry on beside it, and nothing here depends on Sentry: without its
 address (the DSN), or when it is down, the app and the jobs work as before. A page
 that fails waits up to 2 seconds for its report to go, and starting waits up to 10 for
@@ -331,10 +332,12 @@ Key Vault to hand over the DSN.
   fixed text, a page's method and route (`/profile/roles/{mark}`, never the address
   asked for), and the exception's type and where in the code it happened. Each process
   sends at most 20 an hour, 10 of them from one log line and 5 with one cause.
+- **Each page's timing:** its method, route, status and how long it took, and the same for
+  each outside call it waited on, by host name only. Not health checks, static files or the
+  sign-in callback. Each process sends at most 1,500 pages and calls an hour.
 - **Not sent:** anything the profile or the job list holds or anyone types, the job
   titles and place searched for, the values put into a log line, exception messages,
-  query strings, headers, bodies, cookies, IP addresses, who signed in, warnings,
-  traces and timings.
+  query strings, headers, bodies, cookies, IP addresses, who signed in, and warnings.
 - **Sends nothing:** anything off Container Apps (`make run`, `make pipeline`, tests),
   and every other command, `selfcheck` and `digest --preview` included. A job board
   that is down, or guidance the model refuses, is a warning, so it is only in Azure's
@@ -417,7 +420,7 @@ src/career/
   mcp.py          # the read-only MCP server at /mcp: what Claude can read, and how
   distance.py     # straight-line distance from home, from a small UK gazetteer
   selfcheck.py    # the post-deploy check: settings, secrets and storage
-  telemetry.py    # logging, errors to Sentry, and Application Insights, flushed before exit
+  telemetry.py    # logging, Sentry and Application Insights, flushed before exit
   tracebacks.py   # takes exceptions' messages out of the tracebacks Azure's logs get
   sources/        # one adapter per job board: google (on by default) and reed (off)
   api/            # FastAPI app: sign-in gate, routes, server-rendered Jinja2 templates

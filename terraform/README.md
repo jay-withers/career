@@ -55,9 +55,10 @@ vault exists:
   `/mcp`, which answers 404 without it (see the repo README's
   [Asking Claude about your career](../README.md#asking-claude-about-your-career)).
   The app's identity reads every secret in the vault, so it needs no grant.
-- `SENTRY-DSN` — optional; where the app and the jobs send their errors (see the
-  repo README's [Errors in Sentry](../README.md#errors-in-sentry)). Without it none
-  are sent. It needs no grant either.
+- `SENTRY-DSN` — optional; where the app and the jobs send their errors, and the
+  app its page timings (see the repo README's
+  [Errors and slow pages in Sentry](../README.md#errors-and-slow-pages-in-sentry)). Without it nothing
+  is sent. It needs no grant either.
 - `R2-ACCESS-KEY-ID`, `R2-SECRET-ACCESS-KEY` and `BACKUP-AGE-DRILL-KEY` —
   required by the backup job, whose selfcheck fails the deploy without them
   (see the repo README's Backups section and `src/career/backup.py`)
