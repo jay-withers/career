@@ -8,12 +8,25 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date, datetime
 from typing import Any
 
 # A document from a newer schema is left alone rather than overwritten.
 SCHEMA_VERSION = 1
+
+
+class UnreadableError(ValueError):
+    """A stored document that doesn't parse. Names only the kind of error: its text can quote it."""
+
+
+def _read[T](build: Callable[[dict[str, Any]], T], raw: str) -> T:
+    try:
+        return build(json.loads(raw))
+    except Exception as exc:
+        kind = type(exc).__name__
+        raise UnreadableError(f"the stored document can't be read: {kind}") from exc
 
 
 def _date_or_none(value: str | None) -> date | None:
@@ -240,7 +253,7 @@ class Profile:
 
     @classmethod
     def from_json(cls, raw: str) -> Profile:
-        return cls.from_dict(json.loads(raw))
+        return _read(cls.from_dict, raw)
 
 
 @dataclass(frozen=True)
@@ -429,4 +442,4 @@ class JobsDocument:
 
     @classmethod
     def from_json(cls, raw: str) -> JobsDocument:
-        return cls.from_dict(json.loads(raw))
+        return _read(cls.from_dict, raw)

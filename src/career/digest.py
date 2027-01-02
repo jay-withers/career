@@ -119,5 +119,5 @@ def send_digest(now: datetime | None = None) -> bool:
         timeout=30.0,
     )
     response.raise_for_status()
-    logger.info("weekly digest sent: %s (resend id %s)", digest.subject, response.json().get("id"))
+    logger.info("weekly digest sent (resend id %s)", response.json().get("id"))
     return True

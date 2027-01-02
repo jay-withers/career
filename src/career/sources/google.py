@@ -199,7 +199,8 @@ def fetch(client: httpx.Client, preferences: JobPreferences) -> list[JobListing]
                 break
             # "No results" is a 200 with an `error`, and isn't charged.
             if "error" in body and not body.get("jobs_results"):
-                logger.info("google: no results for a title search: %s", body["error"])
+                # The error isn't logged, as it can quote the search.
+                logger.info("google: no results for a title search")
             for result in body.get("jobs_results") or ():
                 job_id = str(result.get("job_id", ""))
                 if job_id and job_id not in by_id:

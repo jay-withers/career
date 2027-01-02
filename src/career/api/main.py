@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -22,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 from starlette.routing import Route
 
-from .. import mcp, store
+from .. import mcp, store, telemetry
 from ..settings import optional_secret, secret, settings
 from . import deps, forms, routes
 
@@ -105,7 +106,9 @@ def create_app() -> FastAPI:
     @app.exception_handler(IntegrityError)
     async def _broken(request: Request, exc: IntegrityError) -> Response:
         """A change the store refused as breaking the document's rules; nothing was written."""
-        logger.error("write refused: %s", exc)
+        # Only the person saving is told more: a job's ID from Google has its title encoded in it.
+        lists = sorted({re.split(r"[\[: ]", problem)[0] for problem in exc.problems})
+        logger.error("write refused: %d problem(s) in %s", len(exc.problems), ", ".join(lists))
         return await refuse(request, f"Not saved: {exc}", status.HTTP_422_UNPROCESSABLE_CONTENT)
 
     @app.exception_handler(store.UnconfirmedError)
@@ -160,3 +163,11 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+
+
+def serving() -> FastAPI:
+    """`app`, sending its errors. Only a server calls this, so importing the module sends none."""
+    # Here as well as in the CLI: `--reload` serves from a child that only calls this.
+    telemetry.configure_logging()
+    telemetry.send_errors()
+    return app

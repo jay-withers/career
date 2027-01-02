@@ -111,7 +111,10 @@ def test_deploy_stops_before_touching_azure_without_the_model_endpoint(
     assert calls == []
 
 
-def test_secrets_reads_the_mcp_token_from_a_paste_and_stores_no_newline(tmp_path) -> None:
+@pytest.mark.parametrize("name", ["MCP-TOKEN", "SENTRY-DSN"])
+def test_secrets_reads_a_secret_from_a_paste_and_stores_no_newline(
+    tmp_path: pathlib.Path, name: str
+) -> None:
     """Not as an argument, which shell history would keep."""
     terraform = tmp_path / "terraform"
     terraform.write_text("#!/bin/sh\necho kv-test\n")
@@ -127,11 +130,11 @@ def test_secrets_reads_the_mcp_token_from_a_paste_and_stores_no_newline(tmp_path
         text=True,
         check=True,
     ).stdout
-    (line,) = [line for line in printed.splitlines() if "MCP-TOKEN" in line]
+    (line,) = [line for line in printed.splitlines() if name in line]
     paste, _, store = line.partition(" | ")
     assert paste == 'printf %s "$(cat)"'
     assert store == (
-        "az keyvault secret set --vault-name kv-test --name MCP-TOKEN --file /dev/stdin -o none"
+        f"az keyvault secret set --vault-name kv-test --name {name} --file /dev/stdin -o none"
     )
     piped = subprocess.run(["sh", "-c", paste], input=b"pasted-token\n", capture_output=True)
     assert piped.stdout == b"pasted-token"

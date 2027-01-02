@@ -51,6 +51,8 @@ def server_env(browser_type: BrowserType, tmp_path_factory: pytest.TempPathFacto
         "MICROSOFT_CLIENT_ID": "",
         "APPLICATIONINSIGHTS_CONNECTION_STRING": "",
         "CSP_FORM_ACTION": "",
+        "CONTAINER_APP_NAME": "",
+        "SENTRY_DSN": "",
     }
     seeded = subprocess.run(
         [testing.console_script("career"), "seed", "--force"],

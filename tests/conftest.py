@@ -28,6 +28,8 @@ def fake_secrets(monkeypatch: pytest.MonkeyPatch, tmp_path) -> Iterator[None]:
     # Empty, not removed, or Settings would read a developer's `.env`.
     monkeypatch.setenv("AI_ENDPOINT", "")
     monkeypatch.delenv("MCP_TOKEN", raising=False)
+    for name in ("SENTRY_DSN", "CONTAINER_APP_NAME", "CONTAINER_APP_JOB_NAME"):
+        monkeypatch.delenv(name, raising=False)
     for name in ("APP_URL", *fake_microsoft.ENV):
         monkeypatch.delenv(name, raising=False)
     # A failed read of the signing key is remembered for a minute, across tests.

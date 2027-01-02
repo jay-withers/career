@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 import sys
@@ -125,6 +126,32 @@ def test_fetch_searches_the_whole_uk_without_a_distance_limit(key: None) -> None
     params = search.calls.last.request.url.params
     assert params["location"] == "United Kingdom"
     assert "lrad" not in params
+
+
+@respx.mock
+def test_no_log_line_quotes_what_was_searched_for(
+    key: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    respx.get(google.ACCOUNT_URL).mock(return_value=_account())
+    respx.get(google.LOCATIONS_URL).mock(return_value=httpx.Response(200, json=[FAREHAM]))
+    searched = JobPreferences(
+        desired_titles=("Zqtitle One", "Zqtitle Two"),
+        home_location="Fareham",
+        max_distance_miles=20,
+    )
+    respx.get(google.SEARCH_URL).mock(
+        side_effect=[
+            httpx.Response(200, json={"error": "No results for 'Zqtitle One' near Fareham"}),
+            httpx.Response(429, json={"error": "Zqtitle Two near Fareham was one too many"}),
+        ]
+    )
+
+    with caplog.at_level(logging.INFO, logger="career"), httpx.Client() as client:
+        assert google.fetch(client, searched) == []
+
+    ours = [r.getMessage() for r in caplog.records if r.name.startswith("career")]
+    assert "google: no results for a title search" in ours
+    assert [line for line in ours if "Zqtitle" in line or "Fareham" in line] == []
 
 
 @pytest.mark.parametrize(
