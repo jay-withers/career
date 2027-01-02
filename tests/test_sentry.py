@@ -637,6 +637,15 @@ def test_a_sentry_that_hangs_costs_a_failing_job_only_the_flush(
     assert seconds < 5 + 5
 
 
+def test_a_failing_job_exits_in_time_with_sentry_and_application_insights_both_hanging(
+    tmp_path: Path, slow: Callable[[float], FakeSentry]
+) -> None:
+    hanging = slow(40)
+    code, _, seconds = run_job(tmp_path, hanging.dsn, "backup", **application_insights(hanging))
+    assert code == 1
+    assert seconds < telemetry.INSIGHTS_SECONDS + 5 + 10
+
+
 @pytest.mark.parametrize("dsn", ["", f"not a dsn {KEY}", f"http://{KEY}@127.0.0.1:1/42"])
 def test_a_job_fails_as_before_without_a_usable_sentry(tmp_path: Path, dsn: str) -> None:
     code, output, _ = run_job(tmp_path, dsn, "backup")
