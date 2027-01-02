@@ -317,6 +317,69 @@ az keyvault secret set-attributes --name MCP-TOKEN --enabled false \
   --vault-name "$(terraform -chdir=terraform output -raw key_vault_name)"
 ```
 
+## Errors in Sentry
+
+The app and the three scheduled jobs send their own errors to
+[Sentry](https://sentry.io) (EU), as the service `career`. Application Insights and
+Azure's logs carry on beside it, and nothing here depends on Sentry: without its
+address (the DSN), or when it is down, the app and the jobs work as before. A page
+that fails waits up to 2 seconds for its report to go, and starting waits up to 10 for
+Key Vault to hand over the DSN.
+
+- **Sent:** each crashed page, `/mcp` tool or job, and each line logged at ERROR, with
+  the version, environment, job (`pipeline`, `digest` or `backup`), logger, the line's
+  fixed text, a page's method and route (`/profile/roles/{mark}`, never the address
+  asked for), and the exception's type and where in the code it happened. Each process
+  sends at most 20 an hour, 10 of them from one log line and 5 with one cause.
+- **Not sent:** anything the profile or the job list holds or anyone types, the job
+  titles and place searched for, the values put into a log line, exception messages,
+  query strings, headers, bodies, cookies, IP addresses, who signed in, warnings,
+  traces and timings.
+- **Sends nothing:** anything off Container Apps (`make run`, `make pipeline`, tests),
+  and every other command, `selfcheck` and `digest --preview` included. A job board
+  that is down, or guidance the model refuses, is a warning, so it is only in Azure's
+  logs. So is an app that can't start.
+
+**The lines the app writes to Azure's logs leave out the same things**, but for
+adverts' IDs on Reed, and a few about storage, Key Vault or the backup that quote that
+service's own error. A traceback there shows each exception's type and lines but not
+its message, and a save that breaks a rule is logged only as how many problems are in
+which lists. What is recorded about requests is not the app's own lines, and holds more:
+
+- **Application Insights** gets each request's full address, query string included,
+  and the IP address the app saw it come from. After a job is moved, the query string has its ID,
+  and an ID from Google has the job's title encoded in it. Left out are the health
+  checks and Microsoft's callback.
+- It also gets the address of each call the app makes, except SerpApi's. If Reed is
+  turned on, that has the titles and place searched for.
+- **Azure's own request log** for the shared environment (`ContainerAppHTTPLogs`) is
+  outside this app's control.
+
+To set it up:
+
+1. In Sentry, open the project's **Settings**, then **Client Keys (DSN)**, and copy the
+   DSN. This repo is public, so never put it in a file here.
+2. Store it with the `SENTRY-DSN` command `make secrets` prints: run it, paste the DSN,
+   then press Enter and Ctrl+D. The jobs read it on their next run.
+3. Start a new revision, as the app reads it only when it starts:
+
+   ```bash
+   az containerapp update --resource-group rg-career-dev --name ca-career-dev \
+     --set-env-vars "SENTRY_DSN_CHANGED=$(date +%s)" --output none
+   ```
+
+4. Look in `make logs` for a `Sentry is off` warning, which means the DSN couldn't be
+   read or is malformed. With none stored, or one Sentry itself refuses, the app says
+   nothing.
+
+To turn it off, disable the secret and repeat step 3. The app and the jobs then log one
+`Sentry is off` warning each time they start.
+
+```bash
+az keyvault secret set-attributes --name SENTRY-DSN --enabled false \
+  --vault-name "$(terraform -chdir=terraform output -raw key_vault_name)"
+```
+
 ## CI/CD
 
 Every workflow calls a shared one in
@@ -354,7 +417,8 @@ src/career/
   mcp.py          # the read-only MCP server at /mcp: what Claude can read, and how
   distance.py     # straight-line distance from home, from a small UK gazetteer
   selfcheck.py    # the post-deploy check: settings, secrets and storage
-  telemetry.py    # Application Insights, configured at start-up and flushed before exit
+  telemetry.py    # logging, errors to Sentry, and Application Insights, flushed before exit
+  tracebacks.py   # takes exceptions' messages out of the tracebacks Azure's logs get
   sources/        # one adapter per job board: google (on by default) and reed (off)
   api/            # FastAPI app: sign-in gate, routes, server-rendered Jinja2 templates
   cli.py          # career serve|pipeline|digest|show|seed|backup|restore|selfcheck

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -119,6 +120,23 @@ def test_send_digest_posts_to_resend_with_a_weekly_idempotency_key(
     assert call["json"]["to"] == ["me@example.com"]
     assert call["json"]["from"] == "career <digest@career.jaywithers.uk>"
     assert call["json"]["subject"] == "career: 1 new match this week — Job 1"
+
+
+def test_the_log_says_the_digest_went_but_not_what_it_said_or_to_whom(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv("RESEND_API_KEY", "re_test")
+    monkeypatch.setenv("DIGEST_TO", "me@example.com")
+    store.save_jobs(JobsDocument(listings=(_listing("1"),)))
+    sent = httpx.Response(200, json={"id": "abc"}, request=httpx.Request("POST", "https://a.test"))
+    monkeypatch.setattr(httpx, "post", lambda _url, **_kwargs: sent)
+
+    with caplog.at_level(logging.INFO):
+        assert digest.send_digest(NOW) is True
+
+    assert "weekly digest sent (resend id abc)" in caplog.text
+    for private in ("Job 1", "me@example.com", "re_test"):
+        assert private not in caplog.text
 
 
 def test_send_digest_fails_loudly_when_resend_rejects_it(monkeypatch: pytest.MonkeyPatch) -> None:

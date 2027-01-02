@@ -6,6 +6,7 @@ needs no Azure. `secret("APP-PASSCODE")` reads `$APP_PASSCODE` first.
 
 from __future__ import annotations
 
+import os
 import re
 from functools import cache, lru_cache
 from typing import Any
@@ -94,6 +95,11 @@ class Settings(BaseSettings):
 @lru_cache(maxsize=1)
 def settings() -> Settings:
     return Settings()
+
+
+def on_container_app() -> bool:
+    """Whether this is an app or a job on Container Apps, which sets one of these in each."""
+    return bool(os.environ.get("CONTAINER_APP_NAME") or os.environ.get("CONTAINER_APP_JOB_NAME"))
 
 
 @cache

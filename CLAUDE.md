@@ -86,14 +86,12 @@ env → `.env` → Key Vault; `settings.py` keeps `Settings` and the cached
 wrappers the tests clear), `appkit.backup` and `appkit.selfcheck`
 (`backup.py` and `selfcheck.py` keep what is career's) and `appkit.mcp` (the
 MCP server, its bearer-token gate and the paging; `mcp.py` keeps career's
-tools). It is pinned by tag in
+tools) and `appkit.sentry` (see [Errors in Sentry](#errors-in-sentry)). It is pinned by tag in
 `pyproject.toml`'s `[tool.uv.sources]` (the builder image carries git). Fix a
 bug in those in appkit, with its regression test there; Renovate then raises
 the tag bump here, `uv lock` included. appkit's loggers
 aren't `career`, so their lines reach Log Analytics as console logs, not App
-Insights traces. `telemetry.py` is still a copy of health's (← repo-agent ←
-market-agent), but for the sign-in callback it leaves untraced: otherwise
-re-copy rather than diverge.
+Insights traces. `telemetry.py` is career's own now, no longer a copy of health's.
 
 **The release shows beside the name** in the header of every signed-in page:
 `IMAGE_TAG`, trimmed, through the `app_version` template global, beside (not
@@ -181,6 +179,35 @@ README's "Signing in" covers setting it up. Keep these true:
 - **`settings.sign_in_credential` is apart from `credential`** for its short
   timeouts; storage and Key Vault keep the SDK's own.
 - `make deploy` sets all of it on the app alone: the jobs have no sign-in.
+
+## Errors in Sentry
+
+README's "Errors in Sentry" covers what is sent and setting it up.
+
+- **A line at ERROR sends its template to Sentry**, never its arguments or an
+  exception's message. So log `"save failed: %s", value`, never an f-string, which
+  would send the value too.
+- **Azure's logs get the whole line**, so never log anything typed, stored or
+  searched for, or the text of an exception that can hold it: log its type. A job's
+  ID from Google counts, as it has the job's title encoded in it. On Container Apps
+  `tracebacks.py` takes the messages out of tracebacks, on stdout and in
+  Application Insights, and `model.UnreadableError` stands in for what a damaged
+  document raises. Neither covers an exception passed as a `%s`.
+- `tests/test_sentry.py` crashes every route that writes with marked values and looks
+  for them in what is sent and logged, so add a new route to its `_writes`.
+- **Only `serving()` and the commands in `cli.SCHEDULED` turn it on**, and only on
+  Container Apps. Don't move `telemetry.send_errors` to `create_app` or module level:
+  the tests use both. A new scheduled job goes in `SCHEDULED`.
+- **A crashed `/mcp` tool reaches Sentry through `mcp.server.mcpserver`**, the SDK's
+  logger. Don't name the rest of `mcp`, whose lines nobody has checked.
+- **Stopping the app takes up to 23 of Container Apps' 30 seconds**: 12 for open
+  requests, 3 for Sentry, 8 for Application Insights (all in `telemetry.py`). A
+  request stuck in a thread keeps the process alive until Azure kills it, and both
+  go on sending meanwhile. A failing job waits up to 8 for Application Insights,
+  then 5 for Sentry.
+- **OpenTelemetry ignores the timeout a flush is given**, and waits again as Python
+  exits, so `telemetry.py` flushes in threads it can leave behind and takes the exit
+  hooks off.
 
 ## The documents' rules (`integrity.py`)
 

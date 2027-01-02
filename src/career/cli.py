@@ -11,23 +11,13 @@ import logging
 import signal
 import sys
 
+from appkit import sentry
+
 from . import telemetry
 from .settings import settings
 
-
-def _configure_logging() -> None:
-    logging.basicConfig(
-        level=getattr(logging, settings().log_level.upper(), logging.INFO),
-        format="%(asctime)s %(levelname)-7s %(name)s %(message)s",
-        stream=sys.stdout,
-    )
-    for noisy in (
-        "httpx",
-        "httpcore",
-        "azure.core.pipeline.policies.http_logging_policy",
-        "azure.identity",
-    ):
-        logging.getLogger(noisy).setLevel(logging.WARNING)
+# What Terraform's jobs run.
+SCHEDULED = ("pipeline", "digest", "backup")
 
 
 def _terminate(signum: int, _frame: object) -> None:
@@ -75,10 +65,12 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
 
-    _configure_logging()
+    telemetry.configure_logging()
     # Before the app is imported: the instrumentation patches FastAPI.__init__.
     telemetry.configure(args.command)
     signal.signal(signal.SIGTERM, _terminate)
+    if args.command in SCHEDULED and not getattr(args, "preview", None):
+        telemetry.send_errors(job=args.command)
 
     try:
         if args.command == "serve":
@@ -112,14 +104,21 @@ def main(argv: list[str] | None = None) -> int:
 def _serve(args: argparse.Namespace) -> int:
     import uvicorn
 
-    uvicorn.run(
-        "career.api.main:app",
-        host=args.host,
-        port=args.port,
-        reload=args.reload,
-        # Noise against a tight shared ingestion cap, and Microsoft's code is in the callback's.
-        access_log=False,
-    )
+    try:
+        uvicorn.run(
+            "career.api.main:serving",
+            factory=True,
+            host=args.host,
+            port=args.port,
+            reload=args.reload,
+            # Noise against a tight shared ingestion cap, and Microsoft's code is in the callback's.
+            access_log=False,
+            # Its loggers then reach the root handler `telemetry` set up.
+            log_config=None,
+            timeout_graceful_shutdown=telemetry.REQUESTS_SECONDS,
+        )
+    finally:
+        sentry.flush(telemetry.FLUSH_SECONDS * 1000)
     return 0
 
 
